@@ -510,3 +510,51 @@ test('reconnecting an MCP server reaches every running session and reports the o
   await expect(runner.reconnectMcp('bad name')).rejects.toThrow('Invalid server name')
   runner.dispose()
 })
+
+test('restarting a session starts a new Claude process on the same conversation, but not while Claude is working', async () => {
+  const sdk = await import('@anthropic-ai/claude-agent-sdk')
+  const starts: { resume?: string; model?: string }[] = []
+  const feeds: ((m: unknown) => void)[] = []
+  vi.mocked(sdk.query).mockImplementation(((args: { prompt: AsyncIterable<unknown>; options: { resume?: string; model?: string } }) => {
+    starts.push({ resume: args.options.resume, model: args.options.model })
+    const msgs: unknown[] = []
+    let wake: () => void = () => {}
+    let done = false
+    feeds.push((m) => {
+      msgs.push(m)
+      wake()
+    })
+    void (async () => {
+      for await (const _ of args.prompt) void _
+      done = true
+      wake()
+    })()
+    return {
+      close: vi.fn(() => {
+        done = true
+        wake()
+      }),
+      async *[Symbol.asyncIterator]() {
+        while (!done) {
+          if (msgs.length) yield msgs.shift()
+          else await new Promise<void>((r) => (wake = r))
+        }
+      }
+    }
+  }) as never)
+  const { Runner } = await import('./runner')
+  const runner = new Runner(() => {})
+  await runner.start({ cwd: process.cwd(), prompt: 'go', model: 'claude-opus-5-5' })
+  feeds[0]?.({ type: 'system', subtype: 'init', session_id: 's5', model: 'claude-opus-5-5', permissionMode: 'default' })
+  await vi.waitFor(() => expect(runner.list()[0]).toMatchObject({ sessionId: 's5', state: 'running' }))
+  await expect(runner.restart('s5')).rejects.toThrow('still working')
+  feeds[0]?.({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0, session_id: 's5' })
+  await vi.waitFor(() => expect(runner.list()[0]).toMatchObject({ state: 'idle' }))
+  expect(await runner.restart('s5')).toEqual({ tempId: 's5' })
+  expect(starts).toEqual([{ resume: undefined, model: 'claude-opus-5-5' }, { resume: 's5', model: 'claude-opus-5-5' }])
+  expect(runner.list().map((l) => [l.sessionId, l.state])).toEqual([['s5', 'idle']])
+  await expect(runner.restart('nope')).rejects.toThrow('not running in Kokpit')
+  const { tempId } = await runner.start({ cwd: process.cwd(), prompt: '' })
+  await expect(runner.restart(tempId)).rejects.toThrow('Send a first message')
+  runner.dispose()
+})

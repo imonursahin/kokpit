@@ -116,6 +116,7 @@ const api = {
     respond: (sessionId: string, requestId: string, decision: AskDecision, note?: string, answers?: Record<string, string>): Promise<void> =>
       ipcRenderer.invoke('runner:respond', sessionId, requestId, decision, note, answers),
     interrupt: (sessionId: string): Promise<{ cancelled: string[] }> => ipcRenderer.invoke('runner:interrupt', sessionId),
+    restart: (sessionId: string): Promise<{ tempId: string }> => ipcRenderer.invoke('runner:restart', sessionId),
     stopTask: (sessionId: string, taskId: string): Promise<void> => ipcRenderer.invoke('runner:stopTask', sessionId, taskId),
     commands: (cwd: string): Promise<SlashCommandInfo[]> => ipcRenderer.invoke('runner:commands', cwd),
     models: (): Promise<ModelOption[]> => ipcRenderer.invoke('runner:models'),

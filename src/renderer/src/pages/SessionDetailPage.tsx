@@ -389,7 +389,8 @@ function Header({
   tagIds,
   onTags,
   phone,
-  onPhone
+  onPhone,
+  restart
 }: {
   h: SessionHeader
   linkPlaceholders: boolean
@@ -403,6 +404,7 @@ function Header({
   onTags?: (tagIds: string[]) => void
   phone?: RemoteSession
   onPhone?: () => void
+  restart?: { blocked: string | null; busy: boolean; onClick: () => void }
 }) {
   const chip: CSSProperties = {
     display: 'flex',
@@ -441,6 +443,18 @@ function Header({
         <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{h.elapsed}</span>
         <span style={{ font: `12.5px/1 ${MONO}`, color: 'var(--tx2)' }}>{h.cost}</span>
         <span style={{ width: 1, height: 18, background: 'var(--line)' }} />
+        {restart && (
+          <Tip label={restart.blocked ?? (restart.busy ? 'Restarting…' : 'Restart session: reloads settings, MCP servers and CLAUDE.md, keeps the conversation')} side="bottom">
+            <button
+              aria-label="Restart session"
+              disabled={!!restart.blocked || restart.busy}
+              onClick={restart.onClick}
+              style={{ display: 'flex', alignItems: 'center', opacity: restart.blocked ? 0.4 : 1, cursor: restart.blocked || restart.busy ? 'default' : 'pointer' }}
+            >
+              <Icon name="restart_alt" size={18} color="var(--tx3)" style={restart.busy ? { animation: 'dcspin .9s linear infinite' } : undefined} />
+            </button>
+          </Tip>
+        )}
         {onPhone && (
           <Tip label={phone ? 'Remote Control active · on your phone' : 'Continue on phone with Remote Control'} side="bottom">
             <button aria-label={phone ? 'Remote Control active' : 'Continue on phone'} onClick={onPhone} style={{ display: 'flex', alignItems: 'center' }}>
@@ -1911,6 +1925,7 @@ type LiveProps = {
   phone?: RemoteSession
   onPhone?: () => void
   onBringBack?: () => void
+  onRestart?: () => Promise<unknown>
 }
 
 const LIVE_STATUS: Record<LiveState, SessionStatus> = {
@@ -1949,6 +1964,7 @@ function Detail({
   phone,
   onPhone,
   onBringBack,
+  onRestart,
   onLoadEarlier,
   partial,
   onCancelQueued,
@@ -2235,6 +2251,7 @@ function Detail({
   }
   const [shell, setShell] = useState<{ command: string; code: number | null; output: string; truncated: boolean } | 'running' | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [restarting, setRestarting] = useState(false)
   const background = useMemo<BackgroundTask[]>(() => {
     const fromTranscript = data.turns.flatMap((t) =>
       t.kind === 'claude'
@@ -2514,6 +2531,22 @@ function Detail({
         tags={tags}
         tagIds={tagIds}
         onTags={onTags}
+        restart={
+          onRestart
+            ? {
+                blocked: running ? 'Claude is working. Restart when it is done.' : background.some((t) => t.taskId) ? 'A background task is running. Restart when it is done.' : null,
+                busy: restarting,
+                onClick: () => {
+                  setRestarting(true)
+                  setSendError(null)
+                  onRestart()
+                    .then(() => alive.current && setNotice('Session restarted. Claude read its settings, MCP servers and CLAUDE.md again.'))
+                    .catch((err: unknown) => alive.current && setSendError(err instanceof Error ? err.message : String(err)))
+                    .finally(() => alive.current && setRestarting(false))
+                }
+              }
+            : undefined
+        }
         phone={phone}
         onPhone={onPhone}
         onDelete={
@@ -3021,6 +3054,7 @@ export function RealSessionDetailPage({
         phone={phone}
         onPhone={api ? () => setPhoneOpen(true) : undefined}
         onBringBack={() => void api?.remote.stop(data.id)}
+        onRestart={live && api ? () => api.runner.restart(data.id) : undefined}
         {...rest}
       />
       {phoneOpen && api && (

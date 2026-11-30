@@ -230,12 +230,12 @@ export class Runner {
     this.emit({ type: 'state', session: this.snapshot(l) })
   }
 
-  async start(req: StartSession): Promise<{ tempId: string }> {
+  async start(req: StartSession, opts: { emptyResume?: boolean } = {}): Promise<{ tempId: string }> {
     if (!req || typeof req.cwd !== 'string' || typeof req.prompt !== 'string') throw new Error('invalid start request')
     if (!existsSync(req.cwd) || !statSync(req.cwd).isDirectory()) throw new Error(`Folder not found: ${req.cwd}`)
     const images = imageInputs(req.images)
     const hasPrompt = !!req.prompt.trim() || images.length > 0
-    if (req.resumeId && !hasPrompt) throw new Error('Write a message first')
+    if (req.resumeId && !hasPrompt && !opts.emptyResume) throw new Error('Write a message first')
     if (req.mode !== undefined && !isRunnerMode(req.mode)) throw new Error('invalid mode')
     if (req.resumeAt !== undefined && (typeof req.resumeAt !== 'string' || !req.resumeId || !/^[0-9a-f-]{36}$/i.test(req.resumeAt))) throw new Error('invalid rewind point')
     if (req.resumeId && !req.resumeAt && this.find(req.resumeId)) {
@@ -642,6 +642,23 @@ export class Runner {
     const l = this.find(sessionId)
     if (!l) throw new Error('This session is not running in Kokpit')
     await l.q.stopTask(taskId)
+  }
+
+  async restart(sessionId: unknown): Promise<{ tempId: string }> {
+    if (typeof sessionId !== 'string') throw new Error('invalid session id')
+    const l = this.find(sessionId)
+    if (!l) throw new Error('This session is not running in Kokpit. Your next message starts it with the latest settings.')
+    if (l.info.state !== 'idle' && l.info.state !== 'error') throw new Error('Claude is still working in this session. Wait for it to finish or stop it first.')
+    if (l.tasks.size) throw new Error('A background task is still running in this session. Wait for it or stop it first.')
+    if (l.key.startsWith('pending-')) throw new Error('Send a first message, then restart the session.')
+    const id = l.key
+    const { cwd, model, mode } = l.info
+    const effort = l.effort
+    l.input.close()
+    l.q.close?.()
+    for (let waited = 0; this.live.get(id) === l && waited < 10_000; waited += 100) await new Promise((r) => setTimeout(r, 100))
+    if (this.live.get(id) === l) throw new Error('The old Claude process did not stop. Try again in a moment.')
+    return this.start({ cwd, prompt: '', resumeId: id, model: model || undefined, effort: effort as StartSession['effort'], mode }, { emptyResume: true })
   }
 
   async reconnectMcp(name: unknown): Promise<{ sessions: number; failed: string[] }> {
