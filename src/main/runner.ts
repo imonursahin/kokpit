@@ -100,7 +100,6 @@ type Live = {
   q: Query
   pending: Map<string, Pending>
   interrupted?: boolean
-  effort?: string
   partial?: string
   partialTimer?: ReturnType<typeof setTimeout>
   tasks: Map<string, BackgroundTask>
@@ -264,6 +263,7 @@ export class Runner {
       cwd: req.cwd,
       state: hasPrompt ? 'starting' : 'idle',
       model: req.model ?? '',
+      effort: req.effort,
       mode: req.mode ?? 'default',
       costUsd: 0,
       pending: [],
@@ -331,7 +331,7 @@ export class Runner {
       }
     })
 
-    const l: Live = { key: tempId, pendingTitle: title, info, input, q, pending, effort: req.effort, tasks: new Map(), tools: new Map() }
+    const l: Live = { key: tempId, pendingTitle: title, info, input, q, pending, tasks: new Map(), tools: new Map() }
     liveRef = l
     this.live.set(tempId, l)
     this.publish(l)
@@ -498,9 +498,9 @@ export class Runner {
       await l.q.setModel(s.model)
       l.info.model = s.model
     }
-    if (s.effort && s.effort !== l.effort) {
+    if (s.effort && s.effort !== l.info.effort) {
       await l.q.applyFlagSettings({ effortLevel: s.effort })
-      l.effort = s.effort
+      l.info.effort = s.effort
     }
     const uuid = l.input.push(text, pics)
     if (l.info.state === 'idle' || l.info.state === 'error') l.info.lastError = undefined
@@ -655,13 +655,12 @@ export class Runner {
     if (l.tasks.size) throw new Error('A background task is still running in this session. Wait for it or stop it first.')
     if (l.key.startsWith('pending-')) throw new Error('Send a first message, then restart the session.')
     const id = l.key
-    const { cwd, model, mode } = l.info
-    const effort = l.effort
+    const { cwd, model, mode, effort } = l.info
     l.input.close()
     l.q.close?.()
     for (let waited = 0; this.live.get(id) === l && waited < 10_000; waited += 100) await new Promise((r) => setTimeout(r, 100))
     if (this.live.get(id) === l) throw new Error('The old Claude process did not stop. Try again in a moment.')
-    return this.start({ cwd, prompt: '', resumeId: id, model: model || undefined, effort: effort as StartSession['effort'], mode }, { emptyResume: true })
+    return this.start({ cwd, prompt: '', resumeId: id, model: model || undefined, effort, mode }, { emptyResume: true })
   }
 
   async reconnectMcp(name: unknown): Promise<{ sessions: number; failed: string[] }> {

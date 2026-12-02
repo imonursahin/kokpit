@@ -2026,7 +2026,10 @@ function Detail({
     if (!inputFocused) el.scrollTop = 0
   }, [text, inputFocused])
   const [model, setModel] = useState(data.model)
-  const [thinking, setThinking] = useState(defaultEffort ?? data.thinking)
+  const [thinking, setThinking] = useState(live?.effort ?? defaultEffort ?? data.thinking)
+  useEffect(() => {
+    if (live?.effort) setThinking(live.effort)
+  }, [live?.effort])
   const [mode, setMode] = useState<RunnerMode>(permissionMode ?? defaultMode ?? 'default')
   useEffect(() => {
     if (permissionMode) setMode(permissionMode)

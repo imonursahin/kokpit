@@ -70,6 +70,7 @@ export type LiveSession = {
   cwd: string
   state: LiveState
   model: string
+  effort?: RunnerEffort
   mode: RunnerMode
   costUsd: number
   pending: PendingAsk[]

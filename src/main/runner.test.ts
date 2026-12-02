@@ -83,6 +83,7 @@ test('answers reach Claude and model or effort changes apply to the running sess
   const { Runner, answerInputs } = await import('./runner')
   const runner = new Runner(() => {})
   const { tempId } = await runner.start({ cwd: process.cwd(), prompt: 'go', model: 'claude-opus-5-5', effort: 'high' })
+  expect(runner.list()[0]?.effort).toBe('high')
 
   const questions = [{ question: 'Which DB?', header: 'DB', options: [{ label: 'Postgres', description: '' }, { label: 'MySQL', description: '' }], multiSelect: false }]
   const pending = canUseTool?.('AskUserQuestion', { questions }, { signal: new AbortController().signal })
@@ -98,6 +99,7 @@ test('answers reach Claude and model or effort changes apply to the running sess
   await runner.send(tempId, 'again', undefined, { model: 'claude-sonnet-5-5', effort: 'low' })
   expect(setModel).toHaveBeenCalledTimes(1)
   expect(applyFlagSettings).toHaveBeenCalledTimes(1)
+  expect(runner.list()[0]?.effort).toBe('low')
   runner.dispose()
 })
 
