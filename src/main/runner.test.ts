@@ -568,7 +568,7 @@ test('sessions start with the launch flags Kokpit settings ask for, such as Clau
   }) as never)
   const { Runner } = await import('./runner')
   let chrome = false
-  const runner = new Runner(() => {}, () => {}, () => undefined, async () => null, async () => (chrome ? { chrome: null } : {}))
+  const runner = new Runner(() => {}, () => {}, () => undefined, async () => null, async (): Promise<Record<string, string | null>> => (chrome ? { chrome: null } : {}))
   await runner.start({ cwd: process.cwd(), prompt: 'a' })
   chrome = true
   await runner.start({ cwd: process.cwd(), prompt: 'b' })
