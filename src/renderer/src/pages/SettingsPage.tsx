@@ -602,6 +602,9 @@ export function SettingsPage({
                       }}
                     />
                   </Row>
+                  <Row label="Claude in Chrome" hint="Lets Claude use your Chrome through the Claude in Chrome extension. New and restarted sessions get it.">
+                    <Toggle label="Claude in Chrome" on={!!settings?.claudeInChrome} onChange={(v) => void save({ claudeInChrome: v })} />
+                  </Row>
                 </Group>
               </>
             )}

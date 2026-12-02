@@ -36,6 +36,7 @@ export type KokpitSettings = {
   menuBar: boolean
   menuBarMeetings: boolean
   doneSound: boolean
+  claudeInChrome: boolean
   notify: Record<NotifyEvent, boolean>
   sessionTags: SessionTag[]
   sessionTagOf: Record<string, string[]>
@@ -59,6 +60,7 @@ export const DEFAULT_SETTINGS: KokpitSettings = {
   menuBar: true,
   menuBarMeetings: false,
   doneSound: true,
+  claudeInChrome: false,
   sessionTags: [],
   sessionTagOf: {},
   notify: { sessionWaiting: false, sessionDone: false, sessionError: false, prChecksFailed: false, prChangesRequested: false, prReviewRequested: false, meetingSoon: true }

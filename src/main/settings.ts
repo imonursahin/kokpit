@@ -34,6 +34,7 @@ export function sanitizeSettings(input: unknown, base: KokpitSettings = DEFAULT_
   if (typeof o['menuBar'] === 'boolean') out.menuBar = o['menuBar']
   if (typeof o['menuBarMeetings'] === 'boolean') out.menuBarMeetings = o['menuBarMeetings']
   if (typeof o['doneSound'] === 'boolean') out.doneSound = o['doneSound']
+  if (typeof o['claudeInChrome'] === 'boolean') out.claudeInChrome = o['claudeInChrome']
   const notify = o['notify']
   if (typeof notify === 'object' && notify !== null) {
     for (const e of NOTIFY_EVENTS) {

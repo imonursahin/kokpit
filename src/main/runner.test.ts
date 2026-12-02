@@ -558,3 +558,20 @@ test('restarting a session starts a new Claude process on the same conversation,
   await expect(runner.restart(tempId)).rejects.toThrow('Send a first message')
   runner.dispose()
 })
+
+test('sessions start with the launch flags Kokpit settings ask for, such as Claude in Chrome', async () => {
+  const sdk = await import('@anthropic-ai/claude-agent-sdk')
+  const seen: unknown[] = []
+  vi.mocked(sdk.query).mockImplementation(((args: { options: { extraArgs?: unknown } }) => {
+    seen.push(args.options.extraArgs)
+    return { close: vi.fn(), async *[Symbol.asyncIterator]() {} }
+  }) as never)
+  const { Runner } = await import('./runner')
+  let chrome = false
+  const runner = new Runner(() => {}, () => {}, () => undefined, async () => null, async () => (chrome ? { chrome: null } : {}))
+  await runner.start({ cwd: process.cwd(), prompt: 'a' })
+  chrome = true
+  await runner.start({ cwd: process.cwd(), prompt: 'b' })
+  expect(seen).toEqual([undefined, { chrome: null }])
+  runner.dispose()
+})

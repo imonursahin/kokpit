@@ -2293,6 +2293,11 @@ function Detail({
     const typed = text.trim()
     const images = pasted.payload()
     if (!typed && !images.length) return
+    if (typed === '/chrome' && !images.length) {
+      setText('')
+      setNotice('Claude in Chrome is a Kokpit setting here: turn it on in Settings → Claude, then press Restart session.')
+      return
+    }
     if (sessionCwd && !images.length && typed.startsWith('!') && typed.slice(1).trim()) return runBang(typed.slice(1).trim())
     if (blockingAsk && typed && onRespond) {
       onRespond(blockingAsk.requestId, 'deny', undefined, typed)

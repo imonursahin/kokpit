@@ -215,7 +215,8 @@ export class Runner {
     private readonly emit: (e: RunnerEvent) => void,
     private readonly log: (m: string) => void = () => {},
     private readonly executable: () => string | undefined = () => undefined,
-    private readonly assistant: () => Promise<{ home: string; prompt?: string } | null> = async () => null
+    private readonly assistant: () => Promise<{ home: string; prompt?: string } | null> = async () => null,
+    private readonly launchFlags: () => Promise<Record<string, string | null>> = async () => ({})
   ) {}
 
   list(): LiveSession[] {
@@ -272,6 +273,7 @@ export class Runner {
     const title = typeof req.title === 'string' ? req.title.trim().slice(0, 120) : ''
     let liveRef: Live | null = null
     const kokpit = await this.assistant()
+    const flags = await this.launchFlags()
     const q = query({
       prompt: input,
       options: {
@@ -286,6 +288,7 @@ export class Runner {
         perTaskStopAffordance: true,
         enableFileCheckpointing: true,
         pathToClaudeCodeExecutable: this.executable(),
+        ...(Object.keys(flags).length ? { extraArgs: flags } : {}),
         plugins: kokpit ? [{ type: 'local', path: kokpit.home }] : undefined,
         // The autoMemoryDirectory setting is dropped for SDK-launched sessions; this undocumented override is what the CLI honors (checked on 2.1.318).
         env: kokpit ? { ...process.env, CLAUDE_COWORK_MEMORY_PATH_OVERRIDE: memoryDir(kokpit.home) } : undefined,

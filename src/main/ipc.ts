@@ -116,7 +116,7 @@ export function registerIpc(
   }, log, () => claudeExecutable || (bundledClaude && existsSync(bundledClaude) ? bundledClaude : undefined), async () => {
     if (!existsSync(home)) return null
     return { home, prompt: [await assistantPrompt(home), stateNote, RESTART_NOTE].filter(Boolean).join('\n\n') }
-  })
+  }, async (): Promise<Record<string, string | null>> => ((await settings.get()).claudeInChrome ? { chrome: null } : {}))
   let phoneIds = new Set<string>()
   const withLive = (items: SessionIndexItem[]): SessionIndexItem[] => {
     const live = new Map(runner.list().map((l) => [l.sessionId, l]))
@@ -311,6 +311,7 @@ export function registerIpc(
     const mode = live?.mode ?? item.mode
     const args = [mcpCtx().executable || 'claude', '--resume', id, `--remote-control=${(item.title || 'Kokpit session').replace(/\s+/g, ' ').slice(0, 60)}`]
     if (PERMISSION_MODES.has(mode)) args.push('--permission-mode', mode)
+    if ((await settings.get()).claudeInChrome) args.push('--chrome')
     if (mode === 'bypassPermissions') args.push('--allow-dangerously-skip-permissions')
     const env: NodeJS.ProcessEnv = { ...process.env }
     for (const key of PARENT_SESSION_ENV) delete env[key]
