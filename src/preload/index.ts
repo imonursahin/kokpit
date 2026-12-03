@@ -19,6 +19,7 @@ const api = {
   openFolder: (which: 'data' | 'projects' | 'assistant'): Promise<string> => ipcRenderer.invoke('app:openFolder', which),
   keepAwake: (on?: boolean): Promise<boolean> => ipcRenderer.invoke('app:keepAwake', on),
   doctor: (): Promise<DoctorCheck[]> => ipcRenderer.invoke('app:doctor'),
+  stopLeftovers: (): Promise<number> => ipcRenderer.invoke('app:stopLeftovers'),
   planUsage: (): Promise<PlanUsage> => ipcRenderer.invoke('app:planUsage'),
   testNotification: (): Promise<void> => ipcRenderer.invoke('app:testNotification'),
   testSound: (): Promise<void> => ipcRenderer.invoke('app:testSound'),

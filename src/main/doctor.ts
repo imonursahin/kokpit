@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import type { ConnectionInfo } from '../shared/integrations'
 import type { DoctorCheck } from '../shared/settings'
 import { memoryDir } from './assistant'
+import { findLeftovers, leftoversCheck } from './leftovers'
 import { PROJECTS_DIR } from './sessions/store'
 
 const run = promisify(execFile)
@@ -131,6 +132,7 @@ export async function runDoctor(ctx: DoctorContext): Promise<DoctorCheck[]> {
     tool('node', 'node', 'node', ['--version'], 'warn', 'Some hooks and MCP servers need Node.js.'),
     tool('python', 'python3', 'python3', ['--version'], 'err', 'The in-app terminal and the skill guard hook need python3.'),
     Promise.resolve(connection(connections, 'github', 'GitHub')),
-    Promise.resolve(connection(connections, 'jira', 'Jira'))
+    Promise.resolve(connection(connections, 'jira', 'Jira')),
+    findLeftovers().then(leftoversCheck, () => leftoversCheck(null))
   ])
 }

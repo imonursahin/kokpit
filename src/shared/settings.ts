@@ -83,6 +83,7 @@ export type DoctorCheck = {
   status: 'ok' | 'warn' | 'err'
   value: string
   detail: string
+  action?: { id: 'stopLeftovers'; label: string }
 }
 
 export type PlanWindow = { id: string; label: string; utilization: number; resetsAt: string }
