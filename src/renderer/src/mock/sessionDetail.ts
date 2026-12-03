@@ -4,7 +4,7 @@ import type { DiffFile } from '@/components/DiffFileHeader'
 import type { Step } from '@/components/StepRow'
 
 export type DetailMode = 'code' | 'plan' | 'approval'
-export type RightTab = 'changes' | 'plan'
+export type RightTab = 'changes' | 'plan' | 'terminal'
 export type Rich = (string | { code: string })[]
 export type TextBlock = { kind: 'p'; text: Rich } | { kind: 'pre'; text: string }
 

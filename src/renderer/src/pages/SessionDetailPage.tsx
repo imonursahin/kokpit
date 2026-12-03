@@ -23,7 +23,7 @@ import { toDetailView, toRich } from '@/data/detailAdapter'
 import { fileDropProps } from '@/data/dropPaths'
 import { useRemoteSessions } from '@/data/useRemote'
 import { PhoneBanner, PhoneLink } from '@/components/PhoneLink'
-import { TerminalModal } from '@/components/TerminalModal'
+import { TerminalModal, TerminalView } from '@/components/TerminalModal'
 import type { RemoteSession } from '@shared/remote'
 import {
   DIFF_FILES,
@@ -59,7 +59,8 @@ const PRE: CSSProperties = {
 
 const TABS: { id: RightTab; label: string; key: string; code: string }[] = [
   { id: 'changes', label: 'Changes', key: '⌥1', code: 'Digit1' },
-  { id: 'plan', label: 'Plan', key: '⌥2', code: 'Digit2' }
+  { id: 'plan', label: 'Plan', key: '⌥2', code: 'Digit2' },
+  { id: 'terminal', label: 'Terminal', key: '⌥3', code: 'Digit3' }
 ]
 
 const LINE_BG = { '+': 'var(--add-bg)', '-': 'var(--del-bg)', '@': 'var(--hover)', ' ': 'transparent' } as const
@@ -103,9 +104,11 @@ function planToMarkdown(p: Plan) {
 
 function IconButton({ icon, label, onClick, size = 18 }: { icon: string; label: string; onClick?: () => void; size?: number }) {
   return (
-    <button aria-label={label} title={label} onClick={onClick} style={{ display: 'flex', alignItems: 'center' }}>
-      <Icon name={icon} size={size} color="var(--tx3)" />
-    </button>
+    <Tip label={label} side="bottom">
+      <button aria-label={label} onClick={onClick} style={{ display: 'flex', alignItems: 'center' }}>
+        <Icon name={icon} size={size} color="var(--tx3)" />
+      </button>
+    </Tip>
   )
 }
 
@@ -1880,6 +1883,35 @@ function PlanPanel({
   )
 }
 
+type ShellStart = (cols: number, rows: number) => Promise<string | { id: string; backlog: string }>
+
+function ShellPanel({ start }: { start?: ShellStart }) {
+  const [run, setRun] = useState(0)
+  const [ended, setEnded] = useState<string | null>(null)
+  if (!start) return <EmptyPanel text="Terminal is not available here" />
+  return (
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: 'var(--code)' }}>
+      {ended !== null && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', fontSize: 12.5, color: 'var(--tx2)', borderBottom: '1px solid var(--line)' }}>
+          <span style={{ flex: 1, minWidth: 0 }}>{ended}</span>
+          <button
+            onClick={() => {
+              setEnded(null)
+              setRun((n) => n + 1)
+            }}
+            style={{ height: 26, padding: '0 10px', borderRadius: 7, border: '1px solid var(--line)', fontSize: 12.5, fontWeight: 500 }}
+          >
+            New terminal
+          </button>
+        </div>
+      )}
+      <div style={{ flex: 1, minHeight: 0, padding: 10 }}>
+        <TerminalView key={run} start={start} keepAlive onExit={(code) => setEnded(code ? `Terminal closed with code ${code}.` : 'Terminal closed.')} onError={setEnded} />
+      </div>
+    </div>
+  )
+}
+
 function EmptyPanel({ text }: { text: string }) {
   return (
     <div
@@ -1926,6 +1958,7 @@ type LiveProps = {
   onPhone?: () => void
   onBringBack?: () => void
   onRestart?: () => Promise<unknown>
+  onOpenShell?: ShellStart
 }
 
 const LIVE_STATUS: Record<LiveState, SessionStatus> = {
@@ -1965,6 +1998,7 @@ function Detail({
   onPhone,
   onBringBack,
   onRestart,
+  onOpenShell,
   onLoadEarlier,
   partial,
   onCancelQueued,
@@ -1986,6 +2020,10 @@ function Detail({
       })
   }
   const [tab, setTab] = useState<RightTab>(data.tab)
+  const [shellSeen, setShellSeen] = useState(false)
+  useEffect(() => {
+    if (tab === 'terminal') setShellSeen(true)
+  }, [tab])
   const [panelOpen, setPanelOpen] = useState(false)
   const [panelWidth, setPanelWidth] = useState(PANEL_MIN)
   useEffect(() => {
@@ -2997,6 +3035,11 @@ function Detail({
               ) : (
                 <EmptyPanel text="No plan in this session" />
               ))}
+            {shellSeen && (
+              <div style={{ display: tab === 'terminal' ? 'flex' : 'none', flex: 1, minHeight: 0 }}>
+                <ShellPanel start={onOpenShell} />
+              </div>
+            )}
           </aside>
         )}
       </div>
@@ -3062,7 +3105,7 @@ export function RealSessionDetailPage({
         phone={phone}
         onPhone={api ? () => setPhoneOpen(true) : undefined}
         onBringBack={() => void api?.remote.stop(data.id)}
-        onRestart={live && api ? () => api.runner.restart(data.id) : undefined}
+        onOpenShell={api ? (cols, rows) => api.terminal.shell(data.id, rest.cwd ?? live?.cwd ?? '', cols, rows) : undefined}
         {...rest}
       />
       {phoneOpen && api && (

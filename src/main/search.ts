@@ -108,10 +108,11 @@ export class SearchIndex {
     const hits: SearchHit[] = []
     if (q.length < 2) return { query, hits, counts, indexing: !this.ready }
 
-    for (const item of items) {
+    const named = (item: SessionIndexItem) => item.title.toLowerCase().includes(q)
+    for (const item of [...items.filter(named), ...items.filter((i) => !named(i))]) {
       if (item.headless) continue
       const doc = this.docs.get(item.file)
-      const titleHit = item.title.toLowerCase().includes(q)
+      const titleHit = named(item)
       const msg = doc?.messages.find((m) => m.lower.includes(q))
       if (!titleHit && !msg) continue
       counts.session += 1

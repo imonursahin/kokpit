@@ -69,6 +69,8 @@ const api = {
   terminal: {
     mcpLogin: (name: string, cols: number, rows: number): Promise<string> => ipcRenderer.invoke('term:mcpLogin', name, cols, rows),
     update: (cols: number, rows: number): Promise<string> => ipcRenderer.invoke('term:update', cols, rows),
+    shell: (sessionId: string, cwd: string, cols: number, rows: number): Promise<string | { id: string; backlog: string }> =>
+      ipcRenderer.invoke('term:shell', sessionId, cwd, cols, rows),
     write: (id: string, data: string): Promise<void> => ipcRenderer.invoke('term:write', id, data),
     resize: (id: string, cols: number, rows: number): Promise<void> => ipcRenderer.invoke('term:resize', id, cols, rows),
     kill: (id: string): Promise<void> => ipcRenderer.invoke('term:kill', id),
@@ -116,7 +118,8 @@ const api = {
     respond: (sessionId: string, requestId: string, decision: AskDecision, note?: string, answers?: Record<string, string>): Promise<void> =>
       ipcRenderer.invoke('runner:respond', sessionId, requestId, decision, note, answers),
     interrupt: (sessionId: string): Promise<{ cancelled: string[] }> => ipcRenderer.invoke('runner:interrupt', sessionId),
-    restart: (sessionId: string): Promise<{ tempId: string }> => ipcRenderer.invoke('runner:restart', sessionId),
+    restart: (sessionId: string, idle?: Pick<StartSession, 'cwd' | 'model' | 'effort' | 'mode'>): Promise<{ tempId: string }> =>
+      ipcRenderer.invoke('runner:restart', sessionId, idle),
     stopTask: (sessionId: string, taskId: string): Promise<void> => ipcRenderer.invoke('runner:stopTask', sessionId, taskId),
     commands: (cwd: string): Promise<SlashCommandInfo[]> => ipcRenderer.invoke('runner:commands', cwd),
     models: (): Promise<ModelOption[]> => ipcRenderer.invoke('runner:models'),

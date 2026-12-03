@@ -8,24 +8,25 @@ function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 }
 
-export function TerminalModal({
-  title,
+type TerminalStart = (cols: number, rows: number) => Promise<string | { id: string; backlog: string }>
+
+export function TerminalView({
   start,
-  onClose,
-  hint = 'Your browser opens for the sign-in. If it asks you to paste a URL, paste it here and press Enter.'
+  keepAlive = false,
+  onExit,
+  onError,
+  onAttached
 }: {
-  title: string
-  start: (cols: number, rows: number) => Promise<string | { id: string; backlog: string }>
-  onClose: (exitCode: number | null) => void
-  hint?: ReactNode
+  start: TerminalStart
+  keepAlive?: boolean
+  onExit: (code: number | null) => void
+  onError: (message: string) => void
+  onAttached?: () => void
 }) {
   const host = useRef<HTMLDivElement>(null)
   const idRef = useRef<string | null>(null)
-  const startRef = useRef(start)
-  startRef.current = start
-  const [exitCode, setExitCode] = useState<number | null | undefined>(undefined)
-  const [attached, setAttached] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const props = useRef({ start, onExit, onError, onAttached })
+  props.current = { start, onExit, onError, onAttached }
 
   useEffect(() => {
     const api = window.kokpit
@@ -61,15 +62,16 @@ export function TerminalModal({
       }
       if (e.id !== idRef.current) return
       if (e.type === 'data') term.write(e.data)
-      else setExitCode(e.code)
+      else props.current.onExit(e.code)
     })
     const input = term.onData((d) => {
       if (idRef.current) void api.terminal.write(idRef.current, d)
     })
-    let keep = false
-    startRef.current(term.cols, term.rows)
+    let keep = keepAlive
+    props.current
+      .start(term.cols, term.rows)
       .then((started) => {
-        keep = typeof started !== 'string'
+        keep = keepAlive || typeof started !== 'string'
         const id = typeof started === 'string' ? started : started.id
         if (!alive) {
           if (!keep) void api.terminal.kill(id)
@@ -80,14 +82,15 @@ export function TerminalModal({
           for (const chunk of buffered.splice(0)) term.write(chunk)
         } else {
           buffered.length = 0
-          setAttached(true)
+          props.current.onAttached?.()
           term.write(started.backlog)
           void api.terminal.resize(id, term.cols, term.rows)
         }
       })
-      .catch((err: Error) => setError(err.message))
+      .catch((err: Error) => alive && props.current.onError(err.message))
 
     const observer = new ResizeObserver(() => {
+      if (!el.offsetWidth || !el.offsetHeight) return
       fit.fit()
       if (idRef.current) void api.terminal.resize(idRef.current, term.cols, term.rows)
     })
@@ -101,7 +104,25 @@ export function TerminalModal({
       if (idRef.current && !keep) void api.terminal.kill(idRef.current)
       term.dispose()
     }
-  }, [])
+  }, [keepAlive])
+
+  return <div ref={host} style={{ width: '100%', height: '100%' }} />
+}
+
+export function TerminalModal({
+  title,
+  start,
+  onClose,
+  hint = 'Your browser opens for the sign-in. If it asks you to paste a URL, paste it here and press Enter.'
+}: {
+  title: string
+  start: TerminalStart
+  onClose: (exitCode: number | null) => void
+  hint?: ReactNode
+}) {
+  const [exitCode, setExitCode] = useState<number | null | undefined>(undefined)
+  const [attached, setAttached] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const running = exitCode === undefined && !error
   const close = () => onClose(exitCode ?? null)
@@ -134,7 +155,7 @@ export function TerminalModal({
         </div>
         {error && <div style={{ padding: '10px 16px', fontSize: 12.5, color: 'var(--err)' }}>{error}</div>}
         <div style={{ flex: 1, minHeight: 0, padding: 10, background: 'var(--code)' }}>
-          <div ref={host} style={{ width: '100%', height: '100%' }} />
+          <TerminalView start={start} onExit={setExitCode} onError={setError} onAttached={() => setAttached(true)} />
         </div>
         <div style={{ padding: '8px 16px', fontSize: 12, color: 'var(--tx3)', borderTop: '1px solid var(--line)' }}>
           {hint}

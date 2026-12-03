@@ -48,17 +48,31 @@ function Section({ title, count, action, children }: { title: ReactNode; count?:
   )
 }
 
+type Tab<T extends string> = { id: T; label: string; empty: string }
+
 type NowTab = 'running' | 'unread'
 
-const NOW_TABS: { id: NowTab; label: string; empty: string }[] = [
+const NOW_TABS: Tab<NowTab>[] = [
   { id: 'running', label: 'Running now', empty: 'Nothing is running.' },
   { id: 'unread', label: 'Unread', empty: 'You opened every finished session.' }
 ]
 
-function NowTabs({ tab, counts, onTab }: { tab: NowTab; counts: Record<NowTab, number>; onTab: (t: NowTab) => void }) {
+type ListTab = 'recent' | 'pinned'
+
+const LIST_TABS: Tab<ListTab>[] = [
+  { id: 'recent', label: 'Recent', empty: 'No sessions yet.' },
+  { id: 'pinned', label: 'Pinned', empty: 'No pinned sessions.' }
+]
+
+function storedTab<T extends string>(key: string, tabs: Tab<T>[]): T | null {
+  const saved = localStorage.getItem(key)
+  return tabs.find((t) => t.id === saved)?.id ?? null
+}
+
+function SessionTabs<T extends string>({ tabs, tab, counts, onTab }: { tabs: Tab<T>[]; tab: T; counts: Record<T, number>; onTab: (t: T) => void }) {
   return (
     <span role="tablist" style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: 2, background: 'var(--hover)', borderRadius: 8, fontSize: 12.5, fontWeight: 400, color: 'var(--tx2)' }}>
-      {NOW_TABS.map((t) => {
+      {tabs.map((t) => {
         const on = tab === t.id
         return (
           <button
@@ -270,6 +284,7 @@ type Load<T> = { state: 'loading' } | { state: 'off' } | { state: 'error'; messa
 export function OverviewPage({
   sessions,
   items,
+  pinOrder,
   onOpen,
   onAllow,
   onNew,
@@ -277,6 +292,7 @@ export function OverviewPage({
 }: {
   sessions: SessionSummary[]
   items: SessionIndexItem[]
+  pinOrder: string[]
   onOpen: (id: string) => void
   onAllow: (id: string, askId?: string) => void
   onNew: () => void
@@ -325,7 +341,15 @@ export function OverviewPage({
   const [nowTab, setNowTab] = useState<NowTab | null>(null)
   const nowLists: Record<NowTab, SessionSummary[]> = { running: [...waiting, ...running], unread }
   const activeNow: NowTab = nowTab ?? (waiting.length + running.length ? 'running' : 'unread')
-  const recent = sessions.filter((s) => s.status !== 'waiting' && s.status !== 'running').slice(0, 5)
+  const [listTab, setListTab] = useState<ListTab>(() => storedTab('kokpit.overviewListTab', LIST_TABS) ?? 'recent')
+  const pickListTab = (t: ListTab) => {
+    localStorage.setItem('kokpit.overviewListTab', t)
+    setListTab(t)
+  }
+  const lists: Record<ListTab, SessionSummary[]> = {
+    recent: sessions.filter((s) => s.status !== 'waiting' && s.status !== 'running').slice(0, 5),
+    pinned: sessions.filter((s) => s.pinned).sort((a, b) => pinOrder.indexOf(a.id) - pinOrder.indexOf(b.id))
+  }
 
   const shown = useMemo(() => {
     const ids = new Set(sessions.map((s) => s.id))
@@ -380,7 +404,7 @@ export function OverviewPage({
 
 
       {waiting.length + running.length + unread.length > 0 && (
-        <Section title={<NowTabs tab={activeNow} counts={{ running: waiting.length + running.length, unread: unread.length }} onTab={setNowTab} />}>
+        <Section title={<SessionTabs tabs={NOW_TABS} tab={activeNow} counts={{ running: waiting.length + running.length, unread: unread.length }} onTab={setNowTab} />}>
           <div role="tabpanel" style={{ borderTop: '1px solid var(--line)' }}>
             {nowLists[activeNow].length ? (
               nowLists[activeNow].map((s) => <SessionRow key={s.id} s={s} onOpen={() => onOpen(s.id)} onAllow={() => onAllow(s.id, s.askId)} />)
@@ -430,12 +454,15 @@ export function OverviewPage({
       </div>
       )}
 
-      <Section title="Recent sessions" action={<LinkButton onClick={() => onGo('sessions')}>All sessions</LinkButton>}>
-        <div style={{ borderTop: '1px solid var(--line)', marginBottom: 28 }}>
-          {recent.length ? (
-            recent.map((s) => <SessionRow key={s.id} s={s} onOpen={() => onOpen(s.id)} onAllow={() => onAllow(s.id, s.askId)} />)
+      <Section
+        title={<SessionTabs tabs={LIST_TABS} tab={listTab} counts={{ recent: lists.recent.length, pinned: lists.pinned.length }} onTab={pickListTab} />}
+        action={<LinkButton onClick={() => onGo('sessions')}>All sessions</LinkButton>}
+      >
+        <div role="tabpanel" style={{ borderTop: '1px solid var(--line)', marginBottom: 28 }}>
+          {lists[listTab].length ? (
+            lists[listTab].map((s) => <SessionRow key={s.id} s={s} onOpen={() => onOpen(s.id)} onAllow={() => onAllow(s.id, s.askId)} />)
           ) : (
-            <Empty>No sessions yet.</Empty>
+            <Empty>{LIST_TABS.find((t) => t.id === listTab)?.empty}</Empty>
           )}
         </div>
       </Section>

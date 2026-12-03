@@ -19,6 +19,7 @@ import { mcpAdd, mcpLogout, mcpRemove, mcpStatus, type McpContext } from './mcp'
 import { pluginAction, pluginDetails, pluginList, pluginUpdates } from './plugins'
 import { Runner } from './runner'
 import { Terminals } from './terminal'
+import { SessionShells } from './terminal/shells'
 import { RemoteSessions } from './remote'
 import { playDoneSound } from './sound'
 import { caffeinate } from './keepAwake'
@@ -263,6 +264,7 @@ export function registerIpc(
     if (!item) throw new Error('Session not found')
     if (item.status === 'running') throw new Error('This session is running in a terminal. Stop it there first.')
     if (live) runner.close(id)
+    shells.close(id)
     await deleteSessionTraces(id, (sid) => deleteSession(sid))
     store.forget(item.file)
     search.drop(item.file)
@@ -280,6 +282,7 @@ export function registerIpc(
   ipcMain.handle('mcp:remove', (_e, name: unknown, scope: unknown, transport: unknown) => mcpRemove(mcpCtx(), name, scope, transport))
   const terminals = new Terminals((e) => {
     remote.onTerminal(e)
+    shells.onTerminal(e)
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send('term:event', e)
   })
   const remote = new RemoteSessions(
@@ -295,6 +298,14 @@ export function registerIpc(
   const notOnPhone = (id: unknown) => {
     if (typeof id === 'string' && remote.has(id)) throw new Error('This session is on your phone. Bring it back to Kokpit first.')
   }
+  const shells = new SessionShells(
+    (command, cols, rows, o) => terminals.start(command, cols, rows, o),
+    (termId) => terminals.kill(termId)
+  )
+  ipcMain.handle('term:shell', (_e, id: unknown, cwd: unknown, cols: unknown, rows: unknown) => {
+    if (typeof id === 'string' && id.startsWith('pending-')) throw new Error('Send a first message, then open the terminal.')
+    return shells.open(assertSessionId(id), cwd, cols, rows)
+  })
   ipcMain.handle('remote:list', () => remote.list())
   ipcMain.handle('remote:attach', (_e, id: unknown) => remote.attach(assertSessionId(id)))
   ipcMain.handle('remote:stop', (_e, id: unknown) => remote.stop(assertSessionId(id)))
@@ -602,7 +613,7 @@ export function registerIpc(
     runner.respond(id, requestId, decision, note, answers)
   )
   ipcMain.handle('runner:interrupt', (_e, id: unknown) => runner.interrupt(id))
-  ipcMain.handle('runner:restart', (_e, id: unknown) => runner.restart(id))
+  ipcMain.handle('runner:restart', (_e, id: unknown, idle: unknown) => runner.restart(id, idle))
   ipcMain.handle('runner:stopTask', (_e, id: unknown, taskId: unknown) => runner.stopTask(id, taskId))
   ipcMain.handle('runner:commands', (_e, cwd: unknown) => runner.commands(cwd))
   ipcMain.handle('runner:models', () => runner.models())
@@ -627,7 +638,7 @@ export function registerIpc(
     watcher?.close()
     ipcMain.removeHandler('sessions:list')
     ipcMain.removeHandler('sessions:detail')
-    for (const ch of ['library:list', 'library:save', 'library:create', 'library:createFile', 'library:import', 'library:delete', 'search:query', 'runner:list', 'runner:start', 'runner:send', 'runner:respond', 'runner:interrupt', 'runner:commands', 'runner:models', 'runner:cancelQueued', 'runner:rewindFiles', 'files:mention', 'shell:run', 'memory:append', 'runner:setMode', 'integrations:status', 'integrations:connectJira', 'integrations:connectGithub', 'integrations:connectGoogle', 'calendar:events', 'integrations:disconnect', 'jira:issues', 'jira:issue', 'github:prs', 'app:user', 'changes:revert', 'github:prsByUrl', 'settings:get', 'settings:update', 'app:info', 'app:openFolder', 'app:keepAwake', 'app:doctor', 'app:planUsage', 'tray:refreshUsage', 'app:testNotification', 'sessions:rebuild', 'dialog:pickFiles', 'plan:save', 'jira:comment', 'github:mine', 'github:counts', 'sessions:rename', 'sessions:delete', 'sessions:subagent', 'sessions:workflow', 'sessions:taskOutput', 'runner:stopTask', 'mcp:status', 'mcp:remove', 'mcp:logout', 'mcp:add', 'term:mcpLogin', 'term:update', 'update:get', 'update:check', 'app:relaunch', 'term:write', 'term:resize', 'term:kill', 'remote:list', 'remote:attach', 'remote:stop', 'remote:start', 'plugins:list', 'plugins:details', 'plugins:act', 'plugins:updates', 'app:testSound', 'mcp:reconnect', 'runner:restart'])
+    for (const ch of ['library:list', 'library:save', 'library:create', 'library:createFile', 'library:import', 'library:delete', 'search:query', 'runner:list', 'runner:start', 'runner:send', 'runner:respond', 'runner:interrupt', 'runner:commands', 'runner:models', 'runner:cancelQueued', 'runner:rewindFiles', 'files:mention', 'shell:run', 'memory:append', 'runner:setMode', 'integrations:status', 'integrations:connectJira', 'integrations:connectGithub', 'integrations:connectGoogle', 'calendar:events', 'integrations:disconnect', 'jira:issues', 'jira:issue', 'github:prs', 'app:user', 'changes:revert', 'github:prsByUrl', 'settings:get', 'settings:update', 'app:info', 'app:openFolder', 'app:keepAwake', 'app:doctor', 'app:planUsage', 'tray:refreshUsage', 'app:testNotification', 'sessions:rebuild', 'dialog:pickFiles', 'plan:save', 'jira:comment', 'github:mine', 'github:counts', 'sessions:rename', 'sessions:delete', 'sessions:subagent', 'sessions:workflow', 'sessions:taskOutput', 'runner:stopTask', 'mcp:status', 'mcp:remove', 'mcp:logout', 'mcp:add', 'term:mcpLogin', 'term:update', 'update:get', 'update:check', 'app:relaunch', 'term:write', 'term:resize', 'term:kill', 'remote:list', 'remote:attach', 'remote:stop', 'remote:start', 'plugins:list', 'plugins:details', 'plugins:act', 'plugins:updates', 'app:testSound', 'mcp:reconnect', 'runner:restart', 'term:shell'])
       ipcMain.removeHandler(ch)
     stopAwake?.()
     runner.dispose()

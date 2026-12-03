@@ -263,6 +263,7 @@ export function App() {
         <OverviewPage
           sessions={visible}
           items={items}
+          pinOrder={pinOrder}
           onOpen={open}
           onAllow={allow}
           onNew={() => setNewSession({})}
@@ -411,6 +412,17 @@ export function App() {
             defaultEffort={settings?.defaultEffort}
             defaultMode={settings?.defaultMode}
             cwd={openItem?.cwd}
+            onRestart={
+              live || openItem?.cwd
+                ? () =>
+                    window.kokpit?.runner.restart(live?.sessionId ?? id, {
+                      cwd: openItem?.cwd ?? live?.cwd ?? '',
+                      model: settings?.defaultModel,
+                      effort: settings?.defaultEffort,
+                      mode: isRunnerMode(openItem?.mode) ? openItem.mode : settings?.defaultMode
+                    }) ?? Promise.reject(new Error('Not available'))
+                : undefined
+            }
             partial={live ? runner.partial.get(live.sessionId) : undefined}
             onCancelQueued={live ? (uuid) => window.kokpit?.runner.cancelQueued(live.sessionId, uuid) ?? Promise.resolve(false) : undefined}
             onRewindFiles={openItem?.cwd ? (uuid, dryRun) => window.kokpit?.runner.rewindFiles(live?.sessionId ?? id, openItem.cwd, uuid, dryRun) ?? Promise.reject(new Error('Not available')) : undefined}

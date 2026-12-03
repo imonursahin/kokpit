@@ -513,7 +513,7 @@ test('reconnecting an MCP server reaches every running session and reports the o
   runner.dispose()
 })
 
-test('restarting a session starts a new Claude process on the same conversation, but not while Claude is working', async () => {
+test('restarting a session starts a new Claude process on the same conversation, also when none is running, but not while Claude is working', async () => {
   const sdk = await import('@anthropic-ai/claude-agent-sdk')
   const starts: { resume?: string; model?: string }[] = []
   const feeds: ((m: unknown) => void)[] = []
@@ -556,6 +556,10 @@ test('restarting a session starts a new Claude process on the same conversation,
   expect(starts).toEqual([{ resume: undefined, model: 'claude-opus-5-5' }, { resume: 's5', model: 'claude-opus-5-5' }])
   expect(runner.list().map((l) => [l.sessionId, l.state])).toEqual([['s5', 'idle']])
   await expect(runner.restart('nope')).rejects.toThrow('not running in Kokpit')
+  expect(await runner.restart('s6', { cwd: process.cwd(), model: 'claude-sonnet-5-5', effort: 'low', mode: 'plan' })).toEqual({ tempId: 's6' })
+  expect(starts[2]).toEqual({ resume: 's6', model: 'claude-sonnet-5-5' })
+  expect(runner.list().find((l) => l.sessionId === 's6')).toMatchObject({ state: 'idle', effort: 'low', mode: 'plan' })
+  await expect(runner.restart('pending-x', { cwd: process.cwd() })).rejects.toThrow('not running in Kokpit')
   const { tempId } = await runner.start({ cwd: process.cwd(), prompt: '' })
   await expect(runner.restart(tempId)).rejects.toThrow('Send a first message')
   runner.dispose()

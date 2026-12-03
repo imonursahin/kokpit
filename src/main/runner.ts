@@ -647,10 +647,15 @@ export class Runner {
     await l.q.stopTask(taskId)
   }
 
-  async restart(sessionId: unknown): Promise<{ tempId: string }> {
+  async restart(sessionId: unknown, idle?: unknown): Promise<{ tempId: string }> {
     if (typeof sessionId !== 'string') throw new Error('invalid session id')
     const l = this.find(sessionId)
-    if (!l) throw new Error('This session is not running in Kokpit. Your next message starts it with the latest settings.')
+    if (!l) {
+      const o = typeof idle === 'object' && idle !== null ? (idle as Record<string, unknown>) : null
+      if (!o || typeof o['cwd'] !== 'string' || sessionId.startsWith('pending-')) throw new Error('This session is not running in Kokpit. Your next message starts it with the latest settings.')
+      const { model, effort } = turnSettings(o)
+      return this.start({ cwd: o['cwd'], prompt: '', resumeId: sessionId, model, effort, mode: o['mode'] as StartSession['mode'] }, { emptyResume: true })
+    }
     if (l.info.state !== 'idle' && l.info.state !== 'error') throw new Error('Claude is still working in this session. Wait for it to finish or stop it first.')
     if (l.tasks.size) throw new Error('A background task is still running in this session. Wait for it or stop it first.')
     if (l.key.startsWith('pending-')) throw new Error('Send a first message, then restart the session.')
