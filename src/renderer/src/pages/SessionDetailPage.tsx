@@ -1,6 +1,6 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { MODE_LABELS, MODES, claudeStillWorking, type Activity, type AskDecision, type BackgroundTask, type ImageInput, type LiveSession, type LiveState, type PendingAsk, type RewindResult, type RunnerMode } from '@shared/runner'
-import type { SessionDetailData, SubagentDetail, WorkflowRun, WorkflowStep } from '@shared/sessionDetail'
+import type { DetailFile, SessionDetailData, SubagentDetail, WorkflowRun, WorkflowStep } from '@shared/sessionDetail'
 import type { SessionStatus } from '@shared/types'
 import { relativeTime } from '@shared/time'
 import { ApprovalCard, type ApprovalRequest } from '@/components/ApprovalCard'
@@ -786,6 +786,61 @@ function emptyShellNote(command: string): string {
   const target = redirectTarget(command)
   if (target === '/dev/null') return 'No output. The command throws its output away.'
   return target ? `No output here. The command writes its output to ${target}` : 'No output yet.'
+}
+
+function CommandModal({ icon, title, sub, onClose, children }: { icon: string; title: string; sub?: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      onClose()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [onClose])
+  return (
+    <div
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'var(--scrim)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 40 }}
+    >
+      <div
+        role="dialog"
+        aria-modal
+        aria-label={title}
+        style={{ width: 860, maxWidth: '100%', maxHeight: '80vh', display: 'flex', flexDirection: 'column', background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 14, boxShadow: 'var(--pop)', overflow: 'hidden' }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 18px', borderBottom: '1px solid var(--line)' }}>
+          <Icon name={icon} size={20} color="var(--tx2)" />
+          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
+            <span style={{ fontSize: 14, fontWeight: 600 }}>{title}</span>
+            {sub && <span style={{ fontSize: 12, color: 'var(--tx3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sub}</span>}
+          </div>
+          <button onClick={onClose} aria-label="Close" style={{ display: 'flex', padding: 4, borderRadius: 6, cursor: 'pointer' }}>
+            <Icon name="close" size={18} color="var(--tx2)" />
+          </button>
+        </div>
+        <div className="selectable" style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+          {children}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function WorkingTreeDiff({ files }: { files: DetailFile[] }) {
+  if (!files.length) return <div style={{ padding: '16px 20px', fontSize: 13, color: 'var(--tx3)' }}>No changes in the working tree.</div>
+  return (
+    <>
+      {files.map((f) => (
+        <div key={f.path} style={{ borderBottom: '1px solid var(--line)' }}>
+          <DiffFileHeader f={{ ...f, included: true }} />
+          {f.lines.map((l, i) => (
+            <DiffRow key={i} l={l} />
+          ))}
+        </div>
+      ))}
+    </>
+  )
 }
 
 function ShellOutputModal({ sessionId, taskId, command, onClose }: { sessionId: string; taskId: string; command: string; onClose: () => void }) {
@@ -1883,6 +1938,8 @@ function PlanPanel({
   )
 }
 
+type LocalCommand = 'btw' | 'branch' | 'fork' | 'diff'
+
 type ShellStart = (cols: number, rows: number) => Promise<string | { id: string; backlog: string }>
 
 function ShellPanel({ start }: { start?: ShellStart }) {
@@ -1959,6 +2016,9 @@ type LiveProps = {
   onBringBack?: () => void
   onRestart?: () => Promise<unknown>
   onOpenShell?: ShellStart
+  onBtw?: (question: string) => Promise<string>
+  onFork?: (req: { title?: string; prompt?: string; branch: boolean }) => Promise<unknown>
+  onDiff?: () => Promise<DetailFile[]>
 }
 
 const LIVE_STATUS: Record<LiveState, SessionStatus> = {
@@ -1999,6 +2059,9 @@ function Detail({
   onBringBack,
   onRestart,
   onOpenShell,
+  onBtw,
+  onFork,
+  onDiff,
   onLoadEarlier,
   partial,
   onCancelQueued,
@@ -2046,7 +2109,7 @@ function Detail({
   useEffect(() => {
     setOutbox((o) => o.filter((m) => Date.now() - m.id < 600_000 && sentTexts.filter((x) => sameMessage(x, m.text)).length <= m.before))
   }, [sentTexts])
-  const slash = useSlashCommands(text, setText, 'above', live?.cwd ?? cwd)
+  const slash = useSlashCommands(text, setText, 'above', live?.cwd ?? cwd, true)
   const mention = useFileMentions(text, setText, 'above', live?.cwd ?? cwd)
   const pasted = usePastedImages(draftKey)
   const recall = useRef<{ index: number; draft: string } | null>(null)
@@ -2292,6 +2355,10 @@ function Detail({
   }
   const [shell, setShell] = useState<{ command: string; code: number | null; output: string; truncated: boolean } | 'running' | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [side, setSide] = useState<{ question: string; answer: string | null } | null>(null)
+  const [treeDiff, setTreeDiff] = useState<DetailFile[] | 'loading' | null>(null)
+  const closeSide = useCallback(() => setSide(null), [])
+  const closeTreeDiff = useCallback(() => setTreeDiff(null), [])
   const [restarting, setRestarting] = useState(false)
   const background = useMemo<BackgroundTask[]>(() => {
     const fromTranscript = data.turns.flatMap((t) =>
@@ -2330,6 +2397,42 @@ function Detail({
         setSendError(err instanceof Error ? err.message : String(err))
       })
   }
+  const runLocalCommand = (cmd: LocalCommand, arg: string, typed: string) => {
+    const fail = (err: unknown) => {
+      if (!alive.current) return
+      setText((cur) => cur || typed)
+      setSendError(err instanceof Error ? err.message : String(err))
+    }
+    const handler = { btw: onBtw, branch: onFork, fork: onFork, diff: onDiff }[cmd]
+    if (!handler) return setSendError(`/${cmd} is not available here`)
+    if (cmd === 'btw' && !arg) return setSendError('Write a question after /btw')
+    if (cmd === 'fork' && !arg) return setSendError('Add a prompt: /fork <what the copy should work on>')
+    if ((cmd === 'branch' || cmd === 'fork') && running) return setSendError('Claude is working. Wait for it to finish, then try again.')
+    setText('')
+    setSendError(null)
+    if (cmd === 'btw' && onBtw) {
+      setSide({ question: arg, answer: null })
+      onBtw(arg)
+        .then((answer) => alive.current && setSide((s) => (s && s.question === arg ? { question: arg, answer } : s)))
+        .catch((err: unknown) => {
+          setSide(null)
+          fail(err)
+        })
+    } else if (cmd === 'diff' && onDiff) {
+      setTreeDiff('loading')
+      onDiff()
+        .then((files) => alive.current && setTreeDiff((cur) => (cur === null ? cur : files)))
+        .catch((err: unknown) => {
+          setTreeDiff(null)
+          fail(err)
+        })
+    } else if (onFork) {
+      const branch = cmd === 'branch'
+      onFork(branch ? { title: arg || undefined, branch } : { prompt: arg, branch })
+        .then(() => !branch && alive.current && setNotice('Forked into a new session. It is working in the background, find it in Sessions.'))
+        .catch(fail)
+    }
+  }
   const send = () => {
     const typed = text.trim()
     const images = pasted.payload()
@@ -2340,6 +2443,8 @@ function Detail({
       return
     }
     if (sessionCwd && !images.length && typed.startsWith('!') && typed.slice(1).trim()) return runBang(typed.slice(1).trim())
+    const local = images.length ? null : /^\/(btw|branch|fork|diff)(?:\s+([\s\S]*))?$/.exec(typed)
+    if (local) return runLocalCommand(local[1] as LocalCommand, (local[2] ?? '').trim(), typed)
     if (blockingAsk && typed && onRespond) {
       onRespond(blockingAsk.requestId, 'deny', undefined, typed)
       setText('')
@@ -2604,6 +2709,16 @@ function Detail({
             : undefined
         }
       />
+      {side && (
+        <CommandModal icon="chat_bubble" title="Side question" sub={side.question} onClose={closeSide}>
+          <div style={{ padding: '16px 20px' }}>{side.answer === null ? <span style={{ fontSize: 13, color: 'var(--tx3)' }}>Claude is thinking…</span> : <Markdown source={side.answer} size={13.5} />}</div>
+        </CommandModal>
+      )}
+      {treeDiff && (
+        <CommandModal icon="difference" title="Working tree changes" sub={sessionCwd} onClose={closeTreeDiff}>
+          {treeDiff === 'loading' ? <div style={{ padding: '16px 20px', fontSize: 13, color: 'var(--tx3)' }}>Loading…</div> : <WorkingTreeDiff files={treeDiff} />}
+        </CommandModal>
+      )}
       {confirmDelete && (
         <div
           role="presentation"
@@ -3106,6 +3221,8 @@ export function RealSessionDetailPage({
         onPhone={api ? () => setPhoneOpen(true) : undefined}
         onBringBack={() => void api?.remote.stop(data.id)}
         onOpenShell={api ? (cols, rows) => api.terminal.shell(data.id, rest.cwd ?? live?.cwd ?? '', cols, rows) : undefined}
+        onBtw={api ? (question) => api.runner.btw(data.id, rest.cwd ?? live?.cwd ?? '', question) : undefined}
+        onDiff={api ? () => api.workingTreeDiff(rest.cwd ?? live?.cwd ?? '') : undefined}
         {...rest}
       />
       {phoneOpen && api && (

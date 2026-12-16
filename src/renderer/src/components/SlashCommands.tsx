@@ -5,6 +5,13 @@ export type SlashCommand = { name: string; desc: string; hint: string }
 
 const MONO = "'Geist Mono',monospace"
 
+const KOKPIT_COMMANDS: SlashCommand[] = [
+  { name: 'btw', desc: 'Ask a side question without adding it to the conversation', hint: '<question>' },
+  { name: 'branch', desc: 'Copy this conversation into a new session and open it', hint: '[name]' },
+  { name: 'fork', desc: 'Copy this conversation into a new session that works on a prompt in the background', hint: '<prompt>' },
+  { name: 'diff', desc: 'Show every change in the working tree, not only Claude\'s', hint: '' }
+]
+
 function frontmatterValue(body: string, key: string): string {
   const fm = /^---\n([\s\S]*?)\n---/.exec(body)?.[1] ?? ''
   const m = new RegExp(`^${key}:\\s*(.*)$`, 'm').exec(fm)
@@ -15,7 +22,8 @@ export function useSlashCommands(
   text: string,
   setText: (t: string) => void,
   placement: 'above' | 'below',
-  cwd?: string
+  cwd?: string,
+  inSession = false
 ): { menu: ReactNode; onKeyDown: (e: KeyboardEvent) => boolean } {
   const [commands, setCommands] = useState<SlashCommand[]>([])
   const [index, setIndex] = useState(0)
@@ -35,12 +43,12 @@ export function useSlashCommands(
     void (fromClaude ?? Promise.resolve([]))
       .then((list) => (list.length ? list.map((c) => ({ name: c.name, desc: c.description, hint: c.argumentHint })) : fromLibrary()))
       .catch(() => fromLibrary())
-      .then((list) => alive && setCommands(list))
+      .then((list) => alive && setCommands(inSession ? [...KOKPIT_COMMANDS, ...list.filter((c) => !KOKPIT_COMMANDS.some((k) => k.name === c.name))] : list))
       .catch(() => alive && setCommands([]))
     return () => {
       alive = false
     }
-  }, [cwd])
+  }, [cwd, inSession])
 
   const typed = /^\/([\w:.-]*)$/.exec(text)?.[1]
   const query = typed === undefined ? null : typed.toLowerCase()

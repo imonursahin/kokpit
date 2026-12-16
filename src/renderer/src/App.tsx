@@ -412,6 +412,19 @@ export function App() {
             defaultEffort={settings?.defaultEffort}
             defaultMode={settings?.defaultMode}
             cwd={openItem?.cwd}
+            onFork={async (req) => {
+              const api = window.kokpit
+              if (!api) throw new Error('Not available')
+              const forked = await api.runner.fork(live?.sessionId ?? id, {
+                cwd: openItem?.cwd ?? live?.cwd ?? '',
+                title: req.title,
+                prompt: req.prompt,
+                model: settings?.defaultModel,
+                effort: settings?.defaultEffort,
+                mode: isRunnerMode(openItem?.mode) ? openItem.mode : settings?.defaultMode
+              })
+              if (req.branch) open(forked.sessionId)
+            }}
             onRestart={
               live || openItem?.cwd
                 ? () =>

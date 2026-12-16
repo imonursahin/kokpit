@@ -311,13 +311,13 @@ async function unpushedBase(root: string): Promise<string> {
   return 'HEAD'
 }
 
-export async function gitFiles(root: string, paths: string[]): Promise<DetailFile[]> {
+export async function gitFiles(root: string, paths: string[], since?: string): Promise<DetailFile[]> {
   if (!paths.length) return []
   const relPaths = paths.map((p) => rel(p, root))
   const opts = { cwd: root, maxBuffer: 32 * 1024 * 1024, timeout: 15_000 }
   let diff = ''
   try {
-    const base = await unpushedBase(root)
+    const base = since ?? (await unpushedBase(root))
     diff = (await run('git', ['diff', '--no-color', '--no-ext-diff', '-U3', base, '--', ...relPaths], opts)).stdout
   } catch (err) {
     if (!/bad revision|unknown revision|ambiguous argument 'HEAD'/i.test((err as Error).message)) throw err
@@ -341,6 +341,26 @@ export async function gitFiles(root: string, paths: string[]): Promise<DetailFil
     }
   }
   return files
+}
+
+const MAX_DIFF_LINES = 2000
+
+export async function workingTreeFiles(cwd: string): Promise<DetailFile[]> {
+  const root = gitRoot(cwd)
+  if (!root) throw new Error('This folder is not in a git repository')
+  const opts = { cwd: root, maxBuffer: 32 * 1024 * 1024, timeout: 15_000 }
+  let tracked = ''
+  try {
+    tracked = (await run('git', ['diff', '--name-only', '--no-ext-diff', 'HEAD'], opts)).stdout
+  } catch (err) {
+    if (!/bad revision|unknown revision|ambiguous argument 'HEAD'/i.test((err as Error).message)) throw err
+  }
+  const untracked = (await run('git', ['ls-files', '--others', '--exclude-standard'], opts)).stdout
+  const paths = [...new Set([...tracked.split('\n'), ...untracked.split('\n')].filter(Boolean))].map((p) => join(root, p))
+  const files = await gitFiles(root, paths, 'HEAD')
+  return files.map((f) =>
+    f.lines.length > MAX_DIFF_LINES ? { ...f, lines: [...f.lines.slice(0, MAX_DIFF_LINES), { o: '', n: '', sign: '@', t: `… ${f.lines.length - MAX_DIFF_LINES} more lines` }] } : f
+  )
 }
 
 function transcriptFiles(edits: EditRecord[], base: string): DetailFile[] {

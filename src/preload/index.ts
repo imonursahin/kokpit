@@ -8,7 +8,7 @@ import type { TrayState, TrayTarget } from '../shared/tray'
 import type { RemoteSession } from '../shared/remote'
 import type { PluginAction, PluginInfo, PluginScope, PluginUpdates } from '../shared/plugins'
 import type { McpAddInput, McpServerInfo } from '../shared/mcp'
-import type { SessionDetailData, SubagentDetail, WorkflowRun } from '../shared/sessionDetail'
+import type { DetailFile, SessionDetailData, SubagentDetail, WorkflowRun } from '../shared/sessionDetail'
 import type { SessionIndexItem } from '../shared/sessionIndex'
 
 const api = {
@@ -105,6 +105,7 @@ const api = {
     act: (action: PluginAction, id: string, scope: PluginScope, projectPath: string): Promise<string> => ipcRenderer.invoke('plugins:act', action, id, scope, projectPath)
   },
   revertFile: (sessionId: string, path: string): Promise<'restored' | 'trashed'> => ipcRenderer.invoke('changes:revert', sessionId, path),
+  workingTreeDiff: (cwd: string): Promise<DetailFile[]> => ipcRenderer.invoke('changes:diff', cwd),
   search: (query: string): Promise<SearchResponse> => ipcRenderer.invoke('search:query', query),
   mentionFiles: (cwd: string, query: string): Promise<string[]> => ipcRenderer.invoke('files:mention', cwd, query),
   runShell: (cwd: string, command: string): Promise<{ command: string; code: number | null; output: string; truncated: boolean }> =>
@@ -118,6 +119,9 @@ const api = {
     respond: (sessionId: string, requestId: string, decision: AskDecision, note?: string, answers?: Record<string, string>): Promise<void> =>
       ipcRenderer.invoke('runner:respond', sessionId, requestId, decision, note, answers),
     interrupt: (sessionId: string): Promise<{ cancelled: string[] }> => ipcRenderer.invoke('runner:interrupt', sessionId),
+    btw: (sessionId: string, cwd: string, question: string): Promise<string> => ipcRenderer.invoke('runner:btw', sessionId, cwd, question),
+    fork: (sessionId: string, req: { cwd: string; title?: string; prompt?: string; model?: string; effort?: string; mode?: RunnerMode }): Promise<{ sessionId: string }> =>
+      ipcRenderer.invoke('runner:fork', sessionId, req),
     restart: (sessionId: string, idle?: Pick<StartSession, 'cwd' | 'model' | 'effort' | 'mode'>): Promise<{ tempId: string }> =>
       ipcRenderer.invoke('runner:restart', sessionId, idle),
     stopTask: (sessionId: string, taskId: string): Promise<void> => ipcRenderer.invoke('runner:stopTask', sessionId, taskId),

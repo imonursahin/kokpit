@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest'
 
-vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: vi.fn(), renameSession: vi.fn() }))
+vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: vi.fn(), renameSession: vi.fn(), forkSession: vi.fn() }))
 
 test('a stopped turn ends idle, not as an error', async () => {
   const { stateAfterResult } = await import('./runner')
@@ -562,6 +562,39 @@ test('restarting a session starts a new Claude process on the same conversation,
   await expect(runner.restart('pending-x', { cwd: process.cwd() })).rejects.toThrow('not running in Kokpit')
   const { tempId } = await runner.start({ cwd: process.cwd(), prompt: '' })
   await expect(runner.restart(tempId)).rejects.toThrow('Send a first message')
+  runner.dispose()
+})
+
+test('a side question reads the conversation from a throwaway copy and a fork starts a new session from it', async () => {
+  const sdk = await import('@anthropic-ai/claude-agent-sdk')
+  const calls: Record<string, unknown>[] = []
+  vi.mocked(sdk.query).mockImplementation(((args: { prompt: unknown; options: Record<string, unknown> }) => {
+    calls.push({ prompt: typeof args.prompt === 'string' ? args.prompt : 'stream', ...args.options })
+    const answer = typeof args.prompt === 'string'
+    return {
+      close: vi.fn(),
+      interrupt: vi.fn(async () => {}),
+      async *[Symbol.asyncIterator]() {
+        if (answer) yield { type: 'result', subtype: 'success', is_error: false, result: ' PINEAPPLE ', total_cost_usd: 0 }
+        else await new Promise(() => {})
+      }
+    }
+  }) as never)
+  vi.mocked(sdk.forkSession).mockResolvedValue({ sessionId: '22222222-2222-2222-2222-222222222222' })
+  const { Runner } = await import('./runner')
+  const runner = new Runner(() => {})
+  const id = '11111111-1111-1111-1111-111111111111'
+
+  expect(await runner.btw(id, process.cwd(), 'What was the code word?')).toBe('PINEAPPLE')
+  expect(calls[0]).toMatchObject({ prompt: 'What was the code word?', resume: id, forkSession: true, persistSession: false, tools: [], strictMcpConfig: true, maxTurns: 1 })
+  await expect(runner.btw(id, process.cwd(), '  ')).rejects.toThrow('Write a question')
+  await expect(runner.btw('pending-x', process.cwd(), 'hi')).rejects.toThrow('Send a first message')
+
+  expect(await runner.fork(id, { cwd: process.cwd(), title: 'try B', model: 'claude-opus-5-5', effort: 'low', mode: 'plan' })).toEqual({ sessionId: '22222222-2222-2222-2222-222222222222' })
+  expect(sdk.forkSession).toHaveBeenCalledWith(id, { title: 'try B' })
+  expect(calls[1]).toMatchObject({ resume: '22222222-2222-2222-2222-222222222222', model: 'claude-opus-5-5', effort: 'low', permissionMode: 'plan' })
+  expect(runner.list().find((l) => l.sessionId === '22222222-2222-2222-2222-222222222222')).toMatchObject({ state: 'idle', effort: 'low' })
+  await expect(runner.fork('pending-x', { cwd: process.cwd() })).rejects.toThrow('Send a first message')
   runner.dispose()
 })
 

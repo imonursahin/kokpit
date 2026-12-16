@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import {
+  forkSession,
   query,
   renameSession,
   type PermissionResult,
@@ -666,6 +667,61 @@ export class Runner {
     for (let waited = 0; this.live.get(id) === l && waited < 10_000; waited += 100) await new Promise((r) => setTimeout(r, 100))
     if (this.live.get(id) === l) throw new Error('The old Claude process did not stop. Try again in a moment.')
     return this.start({ cwd, prompt: '', resumeId: id, model: model || undefined, effort, mode }, { emptyResume: true })
+  }
+
+  async btw(sessionId: unknown, cwd: unknown, question: unknown): Promise<string> {
+    if (typeof sessionId !== 'string' || !/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error('Send a first message, then ask a side question.')
+    if (typeof question !== 'string' || !question.trim()) throw new Error('Write a question after /btw')
+    const l = this.find(sessionId)
+    const dir = l?.info.cwd ?? cwd
+    if (typeof dir !== 'string' || !existsSync(dir)) throw new Error(`Folder not found: ${String(dir)}`)
+    const kokpit = await this.assistant()
+    const q = query({
+      prompt: question.trim(),
+      options: {
+        cwd: dir,
+        resume: sessionId,
+        forkSession: true,
+        persistSession: false,
+        tools: [],
+        strictMcpConfig: true,
+        maxTurns: 1,
+        model: l?.info.model || undefined,
+        effort: l?.info.effort,
+        settingSources: ['user', 'project', 'local'],
+        pathToClaudeCodeExecutable: this.executable(),
+        systemPrompt: kokpit?.prompt ? { type: 'preset', preset: 'claude_code', append: kokpit.prompt } : undefined
+      }
+    })
+    const timer = setTimeout(() => void q.interrupt().catch(() => undefined), 180_000)
+    try {
+      let answer = ''
+      for await (const m of q) {
+        if (m.type !== 'result') continue
+        if (m.subtype !== 'success') throw new Error(`The side question did not finish (${m.subtype})`)
+        answer = m.result
+      }
+      return answer.trim() || 'Claude gave no answer.'
+    } finally {
+      clearTimeout(timer)
+      q.close?.()
+    }
+  }
+
+  async fork(sessionId: unknown, req: unknown): Promise<{ sessionId: string }> {
+    if (typeof sessionId !== 'string' || !/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error('Send a first message, then branch the session.')
+    const o = typeof req === 'object' && req !== null ? (req as Record<string, unknown>) : {}
+    const l = this.find(sessionId)
+    if (l && l.info.state !== 'idle' && l.info.state !== 'error') throw new Error('Claude is still working in this session. Wait for it to finish or stop it first.')
+    const cwd = l?.info.cwd ?? o['cwd']
+    if (typeof cwd !== 'string' || !existsSync(cwd)) throw new Error(`Folder not found: ${String(cwd)}`)
+    const title = typeof o['title'] === 'string' && o['title'].trim() ? o['title'].trim().slice(0, 120) : undefined
+    const prompt = typeof o['prompt'] === 'string' ? o['prompt'].trim() : ''
+    const { model, effort } = turnSettings({ model: l?.info.model || o['model'], effort: l?.info.effort ?? o['effort'] })
+    const mode = (l?.info.mode ?? o['mode']) as StartSession['mode']
+    const forked = await forkSession(sessionId, title ? { title } : undefined)
+    await this.start({ cwd, prompt, resumeId: forked.sessionId, model, effort, mode }, { emptyResume: !prompt })
+    return { sessionId: forked.sessionId }
   }
 
   async reconnectMcp(name: unknown): Promise<{ sessions: number; failed: string[] }> {
