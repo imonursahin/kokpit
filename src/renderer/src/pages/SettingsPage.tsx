@@ -252,6 +252,17 @@ function Doctor() {
       .finally(() => setBusy(false))
   }
   useEffect(load, [api])
+  const act = (id: NonNullable<DoctorCheck['action']>['id']) => {
+    if (!api || id !== 'stopLeftovers') return
+    setBusy(true)
+    api
+      .stopLeftovers()
+      .then(load)
+      .catch((err: Error) => {
+        setError(err.message)
+        setBusy(false)
+      })
+  }
   const problems = checks?.filter((c) => c.status !== 'ok').length ?? 0
   return (
     <>
@@ -281,7 +292,7 @@ function Doctor() {
                 className="settings-row"
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: '20px 150px minmax(0,1fr)',
+                  gridTemplateColumns: c.action ? '20px 150px minmax(0,1fr) auto' : '20px 150px minmax(0,1fr)',
                   alignItems: 'center',
                   gap: 12,
                   padding: '11px 0'
@@ -302,6 +313,11 @@ function Doctor() {
                     </span>
                   )}
                 </div>
+                {c.action && (
+                  <Action disabled={busy} onClick={() => act(c.action!.id)}>
+                    {c.action.label}
+                  </Action>
+                )}
               </div>
             )
           })}
