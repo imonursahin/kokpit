@@ -84,6 +84,7 @@ export type LiveSession = {
 export type RunnerEvent =
   | { type: 'state'; session: LiveSession }
   | { type: 'started'; tempId: string; sessionId: string }
+  | { type: 'replaced'; oldId: string; newId: string }
   | { type: 'text'; sessionId: string; text: string }
   | { type: 'partial'; sessionId: string; text: string }
   | { type: 'ended'; sessionId: string }

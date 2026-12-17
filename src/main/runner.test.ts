@@ -565,6 +565,48 @@ test('restarting a session starts a new Claude process on the same conversation,
   runner.dispose()
 })
 
+test('clearing a conversation tells the app which session replaced which, and only then', async () => {
+  const sdk = await import('@anthropic-ai/claude-agent-sdk')
+  const feeds: ((m: unknown) => void)[] = []
+  vi.mocked(sdk.query).mockImplementation(((args: { prompt: AsyncIterable<unknown> }) => {
+    const msgs: unknown[] = []
+    let wake: () => void = () => {}
+    feeds.push((m) => {
+      msgs.push(m)
+      wake()
+    })
+    void (async () => {
+      for await (const _ of args.prompt) void _
+    })()
+    return {
+      close: vi.fn(),
+      async *[Symbol.asyncIterator]() {
+        for (;;) {
+          if (msgs.length) yield msgs.shift()
+          else await new Promise<void>((r) => (wake = r))
+        }
+      }
+    }
+  }) as never)
+  const events: { type: string; oldId?: string; newId?: string }[] = []
+  const { Runner } = await import('./runner')
+  const runner = new Runner((e) => events.push(e as never))
+  await runner.start({ cwd: process.cwd(), prompt: 'go' })
+  feeds[0]?.({ type: 'system', subtype: 'init', session_id: 's1', model: 'm', permissionMode: 'default' })
+  await vi.waitFor(() => expect(runner.list()[0]?.sessionId).toBe('s1'))
+  expect(events.filter((e) => e.type === 'replaced')).toEqual([])
+
+  feeds[0]?.({ type: 'conversation_reset', session_id: 's1', new_conversation_id: 's2', uuid: 'u', trigger: 'clear' })
+  feeds[0]?.({ type: 'system', subtype: 'init', session_id: 's2', model: 'm', permissionMode: 'default' })
+  await vi.waitFor(() => expect(runner.list()[0]?.sessionId).toBe('s2'))
+  expect(events.filter((e) => e.type === 'replaced')).toEqual([{ type: 'replaced', oldId: 's1', newId: 's2' }])
+
+  feeds[0]?.({ type: 'system', subtype: 'init', session_id: 's3', model: 'm', permissionMode: 'default' })
+  await vi.waitFor(() => expect(runner.list()[0]?.sessionId).toBe('s3'))
+  expect(events.filter((e) => e.type === 'replaced')).toHaveLength(1)
+  runner.dispose()
+})
+
 test('a side question reads the conversation from a throwaway copy and a fork starts a new session from it', async () => {
   const sdk = await import('@anthropic-ai/claude-agent-sdk')
   const calls: Record<string, unknown>[] = []

@@ -21,6 +21,7 @@ import { isRunnerMode } from '@shared/runner'
 import { useSessions } from '@/data/useSessions'
 import { useTheme } from '@/data/theme'
 import { useRunner } from '@/data/useRunner'
+import { movePin, moveTags } from '@/data/replaced'
 import { useConfigCounts } from '@/data/useCounts'
 import { openAboutSettings } from '@/data/useUpdate'
 import { useModels } from '@/data/useModels'
@@ -88,7 +89,20 @@ export function App() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [libSelect, setLibSelect] = useState<{ kind: LibraryKind; path: string } | null>(null)
   const [newSession, setNewSession] = useState<{ jiraKey?: string } | null>(null)
-  const runner = useRunner()
+  const runner = useRunner((oldId, newId) => {
+    setArchived((prev) => {
+      const next = new Set(prev).add(oldId)
+      localStorage.setItem('kokpit.archived', JSON.stringify([...next].slice(-2000)))
+      return next
+    })
+    setPinned((prev) => {
+      const next = new Set(movePin([...prev], oldId, newId))
+      localStorage.setItem('kokpit.pinned', JSON.stringify([...next]))
+      return next
+    })
+    const tags = moveTags(settings?.sessionTagOf, oldId, newId)
+    if (tags) void updateSettings({ sessionTagOf: tags })
+  })
   const models = useModels()
   const effectiveId = openId ? (runner.sessionIdFor(openId) ?? openId) : null
   const openItem = items.find((i) => i.id === effectiveId)

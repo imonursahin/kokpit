@@ -101,6 +101,7 @@ type Live = {
   q: Query
   pending: Map<string, Pending>
   interrupted?: boolean
+  reset?: boolean
   partial?: string
   partialTimer?: ReturnType<typeof setTimeout>
   tasks: Map<string, BackgroundTask>
@@ -350,11 +351,14 @@ export class Runner {
     for (const p of l.pending.values()) p.sessionId = sessionId
     this.live.set(sessionId, l)
     this.emit({ type: 'started', tempId: old, sessionId })
+    if (l.reset && !old.startsWith('pending-')) this.emit({ type: 'replaced', oldId: old, newId: sessionId })
+    l.reset = false
   }
 
   private async pump(l: Live): Promise<void> {
     try {
       for await (const msg of l.q as AsyncIterable<SDKMessage>) {
+        if (msg.type === 'conversation_reset') l.reset = true
         if ('session_id' in msg && typeof msg.session_id === 'string' && msg.session_id && msg.session_id !== l.key) {
           this.rekey(l, msg.session_id)
           void this.applyTitle(l)

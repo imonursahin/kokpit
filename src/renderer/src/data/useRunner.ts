@@ -23,12 +23,14 @@ export function rekeyIds(ids: Map<string, string>, from: string, to: string): Ma
   return next
 }
 
-export function useRunner(): Runner {
+export function useRunner(onReplaced?: (oldId: string, newId: string) => void): Runner {
   const api = window.kokpit?.runner
   const [live, setLive] = useState<Map<string, LiveSession>>(EMPTY)
   const [ids, setIds] = useState<Map<string, string>>(() => new Map())
   const [partial, setPartial] = useState<Map<string, string>>(() => new Map())
   const rekeyed = useRef(new Set<string>())
+  const replaced = useRef(onReplaced)
+  replaced.current = onReplaced
 
   useEffect(() => {
     if (!api) return
@@ -59,6 +61,8 @@ export function useRunner(): Runner {
           next.delete(e.sessionId)
           return next
         })
+      } else if (e.type === 'replaced') {
+        replaced.current?.(e.oldId, e.newId)
       } else if (e.type === 'started') {
         if (e.tempId.startsWith('pending-')) moveSessionState(e.tempId, e.sessionId)
         rekeyed.current.add(e.tempId)
