@@ -27,3 +27,13 @@ test('the week view starts on Monday and the day view covers today', () => {
   const sunday = calendarRange('week', new Date(2026, 10, 15, 9))
   expect(sunday.from.getDate()).toBe(9)
 })
+
+test('the range moves by whole days or weeks across month and year ends', () => {
+  const wed = new Date(2026, 10, 11, 15, 30)
+  expect([calendarRange('day', wed, 1).from.getDate(), calendarRange('day', wed, -11).from.getDate(), calendarRange('day', wed, 20).from.getMonth()]).toEqual([12, 31, 11])
+  const next = calendarRange('week', wed, 1)
+  expect([next.from.getDate(), next.to.getDate()]).toEqual([16, 23])
+  const newYear = calendarRange('week', new Date(2026, 11, 30), 1)
+  expect([newYear.from.getFullYear(), newYear.from.getMonth(), newYear.from.getDate(), newYear.to.getDate()]).toEqual([2027, 0, 4, 11])
+  expect(calendarRange('day', wed, 0)).toEqual(calendarRange('day', wed))
+})

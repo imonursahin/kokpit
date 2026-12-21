@@ -1,4 +1,5 @@
-import type { CalendarEvent, CalendarRange, ConnectionId, ConnectionInfo, GoogleConnectInput, JiraIssue, MyPullRequests, PullRequestInfo } from '../../shared/integrations'
+import type { CalendarEvent, ConnectionId, ConnectionInfo, GoogleConnectInput, JiraIssue, MyPullRequests, PullRequestInfo } from '../../shared/integrations'
+import { calendarRange } from '../../shared/calendarRange'
 import { connectGoogle, fetchEvents, freshCreds, type GoogleCreds } from './google'
 import { connectGithub, myOpenPullRequests, pullRequestsByUrl, pullRequestsFor, refreshCliToken, type GithubCreds } from './github'
 import { HttpError } from './http'
@@ -9,13 +10,7 @@ type Health = { lastSync: string; expired: boolean; error: string }
 
 const NAMES: Record<ConnectionId, string> = { jira: 'Jira', github: 'GitHub', google: 'Google' }
 
-export function calendarRange(range: CalendarRange, now = new Date()): { from: Date; to: Date } {
-  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  if (range === 'week') from.setDate(from.getDate() - ((from.getDay() + 6) % 7))
-  const to = new Date(from)
-  to.setDate(to.getDate() + (range === 'week' ? 7 : 1))
-  return { from, to }
-}
+export { calendarRange }
 
 export class Integrations {
   private health: Record<ConnectionId, Health> = {
@@ -106,9 +101,10 @@ export class Integrations {
     return events
   }
 
-  calendar(range: unknown): Promise<CalendarEvent[]> {
+  calendar(range: unknown, offset: unknown = 0): Promise<CalendarEvent[]> {
     if (range !== 'day' && range !== 'week') throw new Error('invalid range')
-    const { from, to } = calendarRange(range)
+    if (typeof offset !== 'number' || !Number.isInteger(offset) || Math.abs(offset) > 104) throw new Error('invalid range')
+    const { from, to } = calendarRange(range, new Date(), offset)
     return this.eventsBetween(`${range}:${from.toISOString()}`, from, to, 90_000)
   }
 

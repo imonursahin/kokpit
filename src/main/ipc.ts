@@ -453,7 +453,7 @@ export function registerIpc(
   ipcMain.handle('integrations:connectGithub', (_e, input: unknown) => integrations.connectGithub(input))
   ipcMain.handle('integrations:disconnect', (_e, id: unknown) => integrations.disconnect(id))
   ipcMain.handle('integrations:connectGoogle', (_e, input: unknown) => integrations.connectGoogle(input, (url) => void shell.openExternal(url)))
-  ipcMain.handle('calendar:events', (_e, range: unknown) => integrations.calendar(range))
+  ipcMain.handle('calendar:events', (_e, range: unknown, offset: unknown) => integrations.calendar(range, offset))
   const meetingsSent = new Set<string>()
   const meetingPoll = setInterval(() => {
     void settings.get().then(async (s) => {

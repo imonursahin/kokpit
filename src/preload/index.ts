@@ -143,7 +143,7 @@ const api = {
     connectJira: (input: JiraConnectInput): Promise<ConnectionInfo[]> => ipcRenderer.invoke('integrations:connectJira', input),
     connectGithub: (input: GithubConnectInput): Promise<ConnectionInfo[]> => ipcRenderer.invoke('integrations:connectGithub', input),
     connectGoogle: (input: GoogleConnectInput): Promise<ConnectionInfo[]> => ipcRenderer.invoke('integrations:connectGoogle', input),
-    calendarEvents: (range: CalendarRange): Promise<CalendarEvent[]> => ipcRenderer.invoke('calendar:events', range),
+    calendarEvents: (range: CalendarRange, offset = 0): Promise<CalendarEvent[]> => ipcRenderer.invoke('calendar:events', range, offset),
     disconnect: (id: ConnectionId): Promise<ConnectionInfo[]> => ipcRenderer.invoke('integrations:disconnect', id),
     jiraIssues: (force?: boolean): Promise<JiraIssue[]> => ipcRenderer.invoke('jira:issues', force === true),
     jiraIssue: (key: string): Promise<JiraIssue | null> => ipcRenderer.invoke('jira:issue', key),
