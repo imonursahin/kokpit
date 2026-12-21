@@ -558,6 +558,12 @@ function elapsedLabel(ms: number): string {
   return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`
 }
 
+export function liveBackground(fromTranscript: BackgroundTask[], live: BackgroundTask[]): BackgroundTask[] {
+  const isLive = (t: BackgroundTask) => live.some((b) => (b.toolUseId && b.toolUseId === t.id) || (b.taskId && b.taskId === t.taskId))
+  const shown = fromTranscript.filter(isLive)
+  return [...shown, ...live.filter((b) => !fromTranscript.some((t) => (b.toolUseId && b.toolUseId === t.id) || (b.taskId && b.taskId === t.taskId)))]
+}
+
 function BackgroundRows({ tasks, onStop }: { tasks: BackgroundTask[]; onStop?: (taskId: string) => Promise<void> }) {
   const [stopping, setStopping] = useState<Set<string>>(() => new Set())
   const open = useContext(SubagentOpen)
@@ -2381,7 +2387,7 @@ function Detail({
             })
         : []
     )
-    return fromTranscript.length ? fromTranscript : (live?.background ?? [])
+    return live ? liveBackground(fromTranscript, live.background ?? []) : fromTranscript
   }, [live, data.turns])
   const runBang = (command: string) => {
     if (!sessionCwd || !window.kokpit) return

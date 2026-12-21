@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { activityLabel } from './SessionDetailPage'
+import { activityLabel, liveBackground } from './SessionDetailPage'
 
 test('the working row names what Claude is actually doing', () => {
   expect(activityLabel({ kind: 'thinking' })).toEqual({ label: 'Thinking…' })
@@ -109,4 +109,12 @@ test('a queued message goes back to the box only when Claude cancelled it or sto
   expect(unsentQueued('cancelled', false)).toBe(true)
   expect(unsentQueued(undefined, true)).toBe(true)
   expect(unsentQueued(undefined, false)).toBe(false)
+})
+
+test('a background task that the running Claude process no longer lists is not shown as running', () => {
+  const task = (id: string, taskId: string, extra: Record<string, unknown> = {}) => ({ id, kind: 'Workflow', description: id, startedAt: '', taskId, ...extra })
+  const transcript = [task('tu-old', 'w-old'), task('tu-now', 'w-now')]
+  const live = [{ id: 'w-now', kind: 'Workflow', description: 'x', startedAt: 'now', taskId: 'w-now', toolUseId: 'tu-now', toolUses: 146 }, { id: 'w-new', kind: 'Shell', description: 'sleep', startedAt: 'now', taskId: 'w-new' }]
+  expect(liveBackground(transcript, live).map((t) => t.id)).toEqual(['tu-now', 'w-new'])
+  expect(liveBackground(transcript, [])).toEqual([])
 })
