@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Page, SessionSummary } from '@shared/types'
 import type { SessionIndexItem } from '@shared/sessionIndex'
-import type { JiraIssue, MyPullRequests } from '@shared/integrations'
 import type { DoctorCheck, PlanUsage, PlanWindow } from '@shared/settings'
 import { Icon, PrimaryButton } from '@/components/primitives'
 import { SessionRow } from '@/components/SessionRow'
@@ -242,42 +241,9 @@ function PlanLimits({ usage, nowMs }: { usage: Load<PlanUsage>; nowMs: number })
   )
 }
 
-function Card({ title, action, children }: { title: string; action: ReactNode; children: ReactNode }) {
-  return (
-    <div style={{ border: '1px solid var(--line)', borderRadius: 12, display: 'flex', flexDirection: 'column', minWidth: 0, overflow: 'hidden' }}>
-      <div style={{ display: 'flex', alignItems: 'center', padding: '14px 18px', borderBottom: '1px solid var(--line-soft)' }}>
-        <span style={{ fontSize: 13.5, fontWeight: 600 }}>{title}</span>
-        <span style={{ flex: 1 }} />
-        {action}
-      </div>
-      {children}
-    </div>
-  )
-}
-
-function Counts({ items }: { items: { label: string; value: number; color?: string }[] }) {
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', padding: '14px 18px', gap: 10 }}>
-      {items.map((c) => (
-        <div key={c.label} style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '12px 14px', borderRadius: 10, background: 'var(--hover)' }}>
-          <span style={{ fontSize: 20, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: c.value > 0 && c.color ? c.color : 'var(--tx)' }}>{c.value}</span>
-          <span style={{ fontSize: 11.5, color: 'var(--tx3)' }}>{c.label}</span>
-        </div>
-      ))}
-    </div>
-  )
-}
-
 function Empty({ children }: { children: ReactNode }) {
   return <div style={{ padding: '14px 18px', fontSize: 12.5, color: 'var(--tx3)' }}>{children}</div>
 }
-
-const JIRA_GROUPS: { id: string; label: string; match: (i: JiraIssue) => boolean }[] = [
-  { id: 'todo', label: 'To do', match: (i) => i.statusCategory === 'new' },
-  { id: 'progress', label: 'In progress', match: (i) => i.statusCategory === 'indeterminate' && !/review/i.test(i.status) },
-  { id: 'review', label: 'In review', match: (i) => i.statusCategory === 'indeterminate' && /review/i.test(i.status) },
-  { id: 'done', label: 'Done', match: (i) => i.statusCategory === 'done' }
-]
 
 type Load<T> = { state: 'loading' } | { state: 'off' } | { state: 'error'; message: string } | { state: 'ready'; data: T }
 
@@ -299,8 +265,6 @@ export function OverviewPage({
   onGo: (page: Page) => void
 }) {
   const api = window.kokpit
-  const [jira, setJira] = useState<Load<JiraIssue[]>>({ state: 'loading' })
-  const [prs, setPrs] = useState<Load<MyPullRequests>>({ state: 'loading' })
   const [checks, setChecks] = useState<DoctorCheck[] | null>(null)
   const update = useUpdate()
   const [plan, setPlan] = useState<Load<PlanUsage>>({ state: 'loading' })
@@ -309,22 +273,6 @@ export function OverviewPage({
   useEffect(() => {
     if (!api) return
     let alive = true
-    void api.integrations.status().then((list) => {
-      if (!alive) return
-      const on = (id: 'jira' | 'github') => list.some((c) => c.id === id && c.status !== 'disconnected')
-      if (on('jira'))
-        api.integrations
-          .jiraIssues()
-          .then((data) => alive && setJira({ state: 'ready', data }))
-          .catch((err: Error) => alive && setJira({ state: 'error', message: err.message }))
-      else setJira({ state: 'off' })
-      if (on('github'))
-        api.integrations
-          .myPullRequests()
-          .then((data) => alive && setPrs({ state: 'ready', data }))
-          .catch((err: Error) => alive && setPrs({ state: 'error', message: err.message }))
-      else setPrs({ state: 'off' })
-    })
     void api.doctor().then((list) => alive && setChecks(list))
     api
       .planUsage()
@@ -360,9 +308,6 @@ export function OverviewPage({
   const todayStart = today?.start ?? startOfDay(nowMs)
   const activeToday = shown.filter((i) => Date.parse(i.lastAt) >= todayStart).length
   const week = days.reduce((sum, d) => sum + d.cost, 0)
-
-  const failing = prs.state === 'ready' ? prs.data.mine.filter((p) => p.checks.failed > 0) : []
-  const reviews = prs.state === 'ready' ? prs.data.reviews : []
 
   return (
     <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--panel)', overflow: 'auto' }}>
@@ -424,35 +369,6 @@ export function OverviewPage({
           <PlanLimits usage={plan} nowMs={nowMs} />
         </div>
       </Section>
-
-      {(jira.state !== 'off' || prs.state !== 'off') && (
-      <div style={{ display: 'grid', gridTemplateColumns: jira.state !== 'off' && prs.state !== 'off' ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)', gap: 12, padding: '22px 28px 0' }}>
-        {jira.state !== 'off' && (
-        <Card title="Jira · active sprint" action={<LinkButton onClick={() => onGo('jira')}>Jira tasks</LinkButton>}>
-          {jira.state === 'loading' && <Empty>Loading…</Empty>}
-          {jira.state === 'error' && <Empty>{cleanError(jira.message)}</Empty>}
-          {jira.state === 'ready' && <Counts items={JIRA_GROUPS.map((g) => ({ label: g.label, value: jira.data.filter(g.match).length }))} />}
-        </Card>
-        )}
-
-        {prs.state !== 'off' && (
-        <Card title="Pull requests" action={<LinkButton onClick={() => onGo('prs')}>Pull requests</LinkButton>}>
-          {prs.state === 'loading' && <Empty>Loading…</Empty>}
-          {prs.state === 'error' && <Empty>{cleanError(prs.message)}</Empty>}
-          {prs.state === 'ready' && (
-            <Counts
-              items={[
-                { label: 'CI failing', value: failing.length, color: 'var(--err)' },
-                { label: 'Open', value: prs.data.mine.filter((p) => p.state !== 'Draft').length },
-                { label: 'Draft', value: prs.data.mine.filter((p) => p.state === 'Draft').length },
-                { label: 'Waiting your review', value: reviews.length, color: 'var(--wait-tx)' }
-              ]}
-            />
-          )}
-        </Card>
-        )}
-      </div>
-      )}
 
       <Section
         title={<SessionTabs tabs={LIST_TABS} tab={listTab} counts={{ recent: lists.recent.length, pinned: lists.pinned.length }} onTab={pickListTab} />}

@@ -4,12 +4,11 @@ import { relativeTime } from '@shared/time'
 import type { SessionStatus, SessionSummary } from '@shared/types'
 import { errorText, useConnectionStatus } from '@/data/useIntegrations'
 import { SessionRow } from '@/components/SessionRow'
+import { boardColumns } from '@/data/jiraBoard'
 import { SelectChip } from '@/components/Menu'
 import { Status } from '@/components/Status'
 import { Icon, OpenButton, PrimaryButton } from '@/components/primitives'
 import { JIRA_SITE, MOCK_JIRA_TASKS, type JiraPr, type JiraStatus, type JiraTask } from '@/mock/jira'
-
-type Tab = 'open' | 'done'
 
 const DOTS: Record<JiraStatus, string> = {
   'To Do': 'var(--tx3)',
@@ -66,12 +65,13 @@ function SectionTitle({ title, count, top }: { title: string; count: number; top
   )
 }
 
-function TaskRow({ t, selected, onSelect }: { t: JiraTask; selected: boolean; onSelect: () => void }) {
+function TaskCard({ t, selected, onSelect }: { t: JiraTask; selected: boolean; onSelect: () => void }) {
   const live = liveStatus(t)
   return (
     <div
       role="button"
       tabIndex={0}
+      aria-pressed={selected}
       onClick={onSelect}
       onKeyDown={(e) => {
         if (e.key === 'Enter') onSelect()
@@ -79,38 +79,64 @@ function TaskRow({ t, selected, onSelect }: { t: JiraTask; selected: boolean; on
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: 6,
-        padding: '12px 20px',
-        borderBottom: '1px solid var(--line-soft)',
-        background: selected ? 'var(--sel)' : 'transparent',
-        cursor: 'pointer'
+        gap: 8,
+        padding: '11px 12px',
+        border: '1px solid var(--line)',
+        borderRadius: 10,
+        background: selected ? 'var(--sel)' : 'var(--panel)',
+        boxShadow: selected ? '0 0 0 1px var(--tx3)' : 'none',
+        cursor: 'pointer',
+        flexShrink: 0
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span style={{ font: "500 11.5px/1 'Geist Mono',monospace", color: 'var(--tx2)' }}>{t.key}</span>
-        <span
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            height: 20,
-            padding: '0 7px',
-            border: '1px solid var(--line)',
-            borderRadius: 10,
-            fontSize: 11.5,
-            color: 'var(--tx2)',
-            background: 'var(--panel)'
-          }}
-        >
-          <span style={{ width: 6, height: 6, borderRadius: '50%', background: dotColor(t) }} />
-          {t.status}
-        </span>
         <span style={{ flex: 1 }} />
         {live && <Status status={live} />}
-        <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{countsLabel(t)}</span>
+        {t.priority && <span style={{ fontSize: 11.5, color: 'var(--tx3)' }}>{t.priority}</span>}
       </div>
-      <div style={{ fontSize: 13.5, fontWeight: 500, lineHeight: 1.4, textWrap: 'pretty' }}>{t.title}</div>
+      <div
+        style={{
+          fontSize: 13,
+          fontWeight: 500,
+          lineHeight: 1.4,
+          textWrap: 'pretty',
+          display: '-webkit-box',
+          WebkitLineClamp: 3,
+          WebkitBoxOrient: 'vertical',
+          overflow: 'hidden'
+        }}
+      >
+        {t.title}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--tx3)' }}>
+        {t.points !== null && (
+          <span style={{ minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, background: 'var(--hover)', color: 'var(--tx2)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+            {t.points}
+          </span>
+        )}
+        <span style={{ flex: 1 }} />
+        {t.sessions.length > 0 && <span>{countsLabel(t)}</span>}
+      </div>
     </div>
+  )
+}
+
+function Column({ status, category, tasks, selectedKey, onSelect }: { status: string; category: JiraTask['statusCategory']; tasks: JiraTask[]; selectedKey?: string; onSelect: (key: string) => void }) {
+  const dot = category === 'done' ? DOTS.Done : /review/i.test(status) ? DOTS['In Review'] : category === 'new' ? DOTS['To Do'] : DOTS['In Progress']
+  return (
+    <section style={{ width: 290, flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 4px 10px' }}>
+        <span style={{ width: 8, height: 8, borderRadius: '50%', background: dot }} />
+        <span style={{ fontSize: 12.5, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '.03em', color: 'var(--tx2)' }}>{status}</span>
+        <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{tasks.length}</span>
+      </div>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8, paddingBottom: 16 }}>
+        {tasks.map((t) => (
+          <TaskCard key={t.key} t={t} selected={t.key === selectedKey} onSelect={() => onSelect(t.key)} />
+        ))}
+      </div>
+    </section>
   )
 }
 
@@ -185,9 +211,8 @@ export function JiraPage({
   const api = window.kokpit
   const status = useConnectionStatus()
   const jira = status.list?.find((c) => c.id === 'jira')
-  const [tab, setTab] = useState<Tab>('open')
   const [sprint, setSprint] = useState('')
-  const [selectedKey, setSelectedKey] = useState(api ? '' : (MOCK_JIRA_TASKS[0]?.key ?? ''))
+  const [selectedKey, setSelectedKey] = useState('')
   const [synced, setSynced] = useState('2 min ago')
   const [issues, setIssues] = useState<JiraIssue[] | null>(null)
   const [issuesError, setIssuesError] = useState('')
@@ -248,15 +273,17 @@ export function JiraPage({
 
   const sprints = useMemo(() => [...new Set(allTasks.map((t) => t.sprint).filter(Boolean))].sort(), [allTasks])
   const inSprint = useMemo(() => allTasks.filter((t) => !sprint || t.sprint === sprint), [allTasks, sprint])
-  const isDone = (t: JiraTask) => t.statusCategory === 'done'
-  const counts = { open: inSprint.filter((t) => !isDone(t)).length, done: inSprint.filter(isDone).length }
-  const tasks = inSprint.filter((t) => (tab === 'done') === isDone(t))
-  const task = tasks.find((t) => t.key === selectedKey) ?? tasks[0]
+  const columns = useMemo(() => boardColumns(inSprint), [inSprint])
+  const task = inSprint.find((t) => t.key === selectedKey)
   const taskKey = task?.key
 
   useEffect(() => {
     if (!taskKey) return
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('[aria-modal],[role="menu"],[role="listbox"],[role="dialog"]')) {
+        setSelectedKey('')
+        return
+      }
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
         e.preventDefault()
         e.stopImmediatePropagation()
@@ -336,20 +363,17 @@ export function JiraPage({
 
   return (
     <div style={{ flex: 1, minWidth: 0, display: 'flex', background: 'var(--panel)' }}>
-      <section
-        style={{
-          width: 440,
-          flexShrink: 0,
-          borderRight: '1px solid var(--line)',
-          display: 'flex',
-          flexDirection: 'column',
-          background: 'var(--bg)'
-        }}
-      >
-        <div className="drag" style={{ padding: '22px 20px 14px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <section style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
+        <div className="drag" style={{ padding: '22px 24px 14px', display: 'flex', flexDirection: 'column', gap: 4 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <h1 style={{ margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: '-.01em' }}>Jira tasks</h1>
             <span style={{ flex: 1 }} />
+            <SelectChip
+              label="Sprint"
+              value={sprint}
+              onChange={setSprint}
+              options={[{ value: '', label: 'Current' }, ...sprints.map((s) => ({ value: s, label: s }))]}
+            />
             <button aria-label="Refresh" onClick={() => (api ? load(true) : setSynced('just now'))} style={{ display: 'flex' }}>
               <Icon name="refresh" size={18} color="var(--tx3)" />
             </button>
@@ -358,65 +382,21 @@ export function JiraPage({
             Assigned to you in the active sprint · {site} · synced {syncedLabel}
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 20px 12px' }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 2,
-              padding: 2,
-              background: 'var(--hover)',
-              borderRadius: 8,
-              fontSize: 12.5,
-              color: 'var(--tx2)'
-            }}
-          >
-            {(['open', 'done'] as const).map((id) => {
-              const on = tab === id
-              return (
-                <button
-                  key={id}
-                  onClick={() => setTab(id)}
-                  style={{
-                    height: 26,
-                    padding: '0 10px',
-                    borderRadius: 6,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    ...(on
-                      ? { background: 'var(--panel)', boxShadow: '0 0 0 1px var(--line)', fontWeight: 500, color: 'var(--tx)' }
-                      : {})
-                  }}
-                >
-                  {id === 'open' ? 'Open' : 'Done'}
-                  <span style={{ color: 'var(--tx3)', fontWeight: 400 }}>{counts[id]}</span>
-                </button>
-              )
-            })}
+        {issuesError && (
+          <div className="selectable" style={{ padding: '0 24px 12px', fontSize: 12.5, lineHeight: 1.5, color: 'var(--err)' }}>
+            {issuesError}
           </div>
-          <span style={{ flex: 1 }} />
-          <SelectChip
-            label="Sprint"
-            value={sprint}
-            onChange={setSprint}
-            options={[{ value: '', label: 'Current' }, ...sprints.map((s) => ({ value: s, label: s }))]}
-          />
-        </div>
-        <div style={{ borderTop: '1px solid var(--line)', flex: 1, minHeight: 0, overflow: 'auto' }}>
-          {issuesError && (
-            <div className="selectable" style={{ padding: '12px 20px', fontSize: 12.5, lineHeight: 1.5, color: 'var(--err)' }}>
-              {issuesError}
-            </div>
-          )}
-          {tasks.map((t) => (
-            <TaskRow key={t.key} t={t} selected={t.key === task?.key} onSelect={() => setSelectedKey(t.key)} />
+        )}
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 14, padding: '4px 24px 0', overflowX: 'auto', borderTop: '1px solid var(--line)', paddingTop: 16 }}>
+          {columns.map((c) => (
+            <Column key={c.status} status={c.status} category={c.category} tasks={c.tasks} selectedKey={task?.key} onSelect={setSelectedKey} />
           ))}
+          {!columns.length && !issuesError && <div style={{ fontSize: 13, color: 'var(--tx3)' }}>{api && !issues ? 'Loading…' : 'No tasks in this sprint.'}</div>}
         </div>
       </section>
 
-      <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
-        {task && (
+      {task && (
+      <aside aria-label="Task details" style={{ width: 'min(780px, 60vw)', minWidth: 600, flexShrink: 0, borderLeft: '1px solid var(--line)', display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
           <>
             <div
               className="drag"
@@ -449,6 +429,9 @@ export function JiraPage({
                   Open in Jira
                   <Icon name="open_in_new" size={14} />
                 </a>
+                <button aria-label="Close details" onClick={() => setSelectedKey('')} style={{ display: 'flex' }}>
+                  <Icon name="close" size={18} color="var(--tx3)" />
+                </button>
               </div>
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: 20 }}>
                 <h2
@@ -503,8 +486,8 @@ export function JiraPage({
               )}
             </div>
           </>
-        )}
-      </main>
+      </aside>
+      )}
     </div>
   )
 }
