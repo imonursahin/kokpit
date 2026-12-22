@@ -1,4 +1,5 @@
 import type { RunnerEffort, RunnerMode } from './runner'
+import { DEFAULT_SHOT_SHORTCUT } from './shortcut'
 
 export const NOTIFY_EVENTS = [
   { id: 'sessionWaiting', label: 'A session needs you', hint: 'It asks for permission or has a question' },
@@ -37,6 +38,8 @@ export type KokpitSettings = {
   menuBarMeetings: boolean
   doneSound: boolean
   claudeInChrome: boolean
+  quickPrompt: boolean
+  quickShotShortcut: string
   notify: Record<NotifyEvent, boolean>
   sessionTags: SessionTag[]
   sessionTagOf: Record<string, string[]>
@@ -61,6 +64,8 @@ export const DEFAULT_SETTINGS: KokpitSettings = {
   menuBarMeetings: false,
   doneSound: true,
   claudeInChrome: false,
+  quickPrompt: true,
+  quickShotShortcut: DEFAULT_SHOT_SHORTCUT,
   sessionTags: [],
   sessionTagOf: {},
   notify: { sessionWaiting: false, sessionDone: false, sessionError: false, prChecksFailed: false, prChangesRequested: false, prReviewRequested: false, meetingSoon: true }

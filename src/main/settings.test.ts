@@ -17,6 +17,13 @@ test('notification settings merge per event and ignore junk', () => {
   expect('bogus' in s.notify).toBe(false)
 })
 
+test('the quick prompt shortcut is normalised and must be valid', () => {
+  expect(sanitizeSettings({ quickShotShortcut: 'cmd+alt+j' }).quickShotShortcut).toBe('Alt+Command+J')
+  expect(() => sanitizeSettings({ quickShotShortcut: 'Space+K' })).toThrow('at most three keys')
+  expect(sanitizeSettings({ quickShotShortcut: 'Space+K' }, DEFAULT_SETTINGS, false).quickShotShortcut).toBe(DEFAULT_SETTINGS.quickShotShortcut)
+  expect(sanitizeSettings({ quickShotShortcut: 'Alt+Shift+Command+K' }, DEFAULT_SETTINGS, false).quickShotShortcut).toBe('Alt+Command+K')
+})
+
 test('keeps a known permission mode and ignores an unknown one', () => {
   expect(sanitizeSettings({ defaultMode: 'auto' }).defaultMode).toBe('auto')
   expect(sanitizeSettings({ defaultMode: 'yolo' }).defaultMode).toBe(DEFAULT_SETTINGS.defaultMode)

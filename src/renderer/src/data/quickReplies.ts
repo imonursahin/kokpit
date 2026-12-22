@@ -24,7 +24,7 @@ export function cleanReplies(list: QuickReply[]): QuickReply[] {
   return out
 }
 
-function fromUnknown(v: unknown): QuickReply[] | null {
+export function repliesFromUnknown(v: unknown): QuickReply[] | null {
   if (!Array.isArray(v)) return null
   return cleanReplies(
     v.flatMap((x): QuickReply[] => {
@@ -42,7 +42,7 @@ export function parseReplies(raw: string | null, legacy: string | null = null): 
   for (const text of [raw, legacy]) {
     if (text === null) continue
     try {
-      const list = fromUnknown(JSON.parse(text))
+      const list = repliesFromUnknown(JSON.parse(text))
       if (list) return list
     } catch {
       continue

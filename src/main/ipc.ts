@@ -2,13 +2,14 @@ import { app, BrowserWindow, dialog, ipcMain, Notification, powerSaveBlocker, sh
 import { watch, type FSWatcher } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import { jiraKeyFrom, type SessionIndexItem } from '../shared/sessionIndex'
 import type { CalendarEvent, MyPullRequests } from '../shared/integrations'
 import type { SessionStatus } from '../shared/types'
 import { meetingNotices, prNotices, sessionNotices, type Notice } from './notifier'
+import { buildExport, MAX_IMPORT_BYTES, parseImport } from './settingsBackup'
 import type { LibraryEntry, LibraryRepo } from '../shared/library'
 import { Library } from './library'
 import { Integrations } from './integrations'
@@ -31,7 +32,7 @@ import { stopLeftovers } from './leftovers'
 import { planUsage } from './planUsage'
 import { checkForUpdate, updateCommand } from './updates'
 import { focusAndNavigate } from './tray'
-import type { PlanUsage, UpdateStatus } from '../shared/settings'
+import type { KokpitSettings, PlanUsage, UpdateStatus } from '../shared/settings'
 import { SearchIndex } from './search'
 import { relativeTime } from '../shared/time'
 import { buildDetail, buildSubagentDetail, fullFileDiff, readTaskOutput, readWorkflowRun, workingTreeFiles } from './sessions/detail'
@@ -54,6 +55,7 @@ export function registerIpc(
     onPlanUsage?: (usage: PlanUsage) => void
     onUnread?: (list: { id: string; title: string }[]) => void
     onMeetings?: (list: CalendarEvent[] | null, reminderMinutes: number) => void
+    onSettings?: (s: KokpitSettings) => void
     mainWindow?: () => BrowserWindow | null
   } = {}
 ): () => void {
@@ -99,6 +101,7 @@ export function registerIpc(
   }
   let home = assistantHome('')
   void settings.get().then(async (s) => {
+    opts.onSettings?.(s)
     claudeExecutable = s.claudeExecutable
     home = assistantHome(s.assistantHome)
     await ensureAssistantHome(home).catch((err: Error) => log(`assistant folder: ${err.message}`))
@@ -524,12 +527,33 @@ export function registerIpc(
   ipcMain.handle('github:prsByUrl', (_e, urls: unknown) => integrations.pullRequestsByUrl(urls))
 
   ipcMain.handle('settings:get', () => settings.get())
-  ipcMain.handle('settings:update', async (_e, patch: unknown) => {
+  const applySettings = async (patch: unknown) => {
     const next = await settings.update(patch, (candidate) => ensureAssistantHome(assistantHome(candidate.assistantHome)))
+    opts.onSettings?.(next)
     void broadcast()
     claudeExecutable = next.claudeExecutable
     home = assistantHome(next.assistantHome)
     return next
+  }
+  ipcMain.handle('settings:update', (_e, patch: unknown) => applySettings(patch))
+  ipcMain.handle('settings:export', async (e, ui: unknown) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const day = new Date().toISOString().slice(0, 10)
+    const options = { title: 'Export Kokpit settings', defaultPath: join(app.getPath('downloads'), `kokpit-settings-${day}.json`), filters: [{ name: 'JSON', extensions: ['json'] }] }
+    const res = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
+    if (res.canceled || !res.filePath) return null
+    await writeFile(res.filePath, buildExport(await settings.get(), ui), 'utf8')
+    return res.filePath
+  })
+  ipcMain.handle('settings:import', async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const options = { title: 'Import Kokpit settings', properties: ['openFile' as const], filters: [{ name: 'JSON', extensions: ['json'] }] }
+    const res = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    const file = res.filePaths[0]
+    if (res.canceled || !file) return null
+    if ((await stat(file)).size > MAX_IMPORT_BYTES) throw new Error('This file is too large to be a Kokpit settings file')
+    const parsed = parseImport(await readFile(file, 'utf8'), await settings.get())
+    return { settings: await applySettings(parsed.settings), ui: parsed.ui, skipped: parsed.skipped }
   })
   ipcMain.handle('app:info', () => ({
     version: app.getVersion(),
@@ -658,7 +682,7 @@ export function registerIpc(
     watcher?.close()
     ipcMain.removeHandler('sessions:list')
     ipcMain.removeHandler('sessions:detail')
-    for (const ch of ['library:list', 'library:save', 'library:create', 'library:createFile', 'library:import', 'library:delete', 'search:query', 'runner:list', 'runner:start', 'runner:send', 'runner:respond', 'runner:interrupt', 'runner:commands', 'runner:models', 'runner:cancelQueued', 'runner:rewindFiles', 'files:mention', 'shell:run', 'memory:append', 'runner:setMode', 'integrations:status', 'integrations:connectJira', 'integrations:connectGithub', 'integrations:connectGoogle', 'calendar:events', 'integrations:disconnect', 'jira:issues', 'jira:issue', 'github:prs', 'app:user', 'changes:revert', 'github:prsByUrl', 'settings:get', 'settings:update', 'app:info', 'app:openFolder', 'app:keepAwake', 'app:doctor', 'app:planUsage', 'tray:refreshUsage', 'app:testNotification', 'sessions:rebuild', 'dialog:pickFiles', 'jira:comment', 'github:mine', 'github:counts', 'sessions:rename', 'sessions:delete', 'sessions:subagent', 'sessions:workflow', 'sessions:taskOutput', 'runner:stopTask', 'mcp:status', 'mcp:remove', 'mcp:logout', 'mcp:add', 'mcp:desktopServers', 'mcp:importDesktop', 'term:mcpLogin', 'term:update', 'update:get', 'update:check', 'app:relaunch', 'term:write', 'term:resize', 'term:kill', 'remote:list', 'remote:attach', 'remote:stop', 'remote:start', 'plugins:list', 'plugins:details', 'plugins:act', 'plugins:updates', 'plugins:available', 'plugins:install', 'plugins:options', 'plugins:saveOptions', 'plugins:marketplaces', 'plugins:marketplaceAdd', 'plugins:marketplaceRemove', 'plugins:marketplaceUpdate', 'app:testSound', 'mcp:reconnect', 'runner:restart', 'term:shell', 'runner:btw', 'runner:fork', 'changes:diff', 'changes:fullFile', 'changes:openInEditor', 'app:stopLeftovers'])
+    for (const ch of ['library:list', 'library:save', 'library:create', 'library:createFile', 'library:import', 'library:delete', 'search:query', 'runner:list', 'runner:start', 'runner:send', 'runner:respond', 'runner:interrupt', 'runner:commands', 'runner:models', 'runner:cancelQueued', 'runner:rewindFiles', 'files:mention', 'shell:run', 'memory:append', 'runner:setMode', 'integrations:status', 'integrations:connectJira', 'integrations:connectGithub', 'integrations:connectGoogle', 'calendar:events', 'integrations:disconnect', 'jira:issues', 'jira:issue', 'github:prs', 'app:user', 'changes:revert', 'github:prsByUrl', 'settings:get', 'settings:update', 'settings:export', 'settings:import', 'app:info', 'app:openFolder', 'app:keepAwake', 'app:doctor', 'app:planUsage', 'tray:refreshUsage', 'app:testNotification', 'sessions:rebuild', 'dialog:pickFiles', 'jira:comment', 'github:mine', 'github:counts', 'sessions:rename', 'sessions:delete', 'sessions:subagent', 'sessions:workflow', 'sessions:taskOutput', 'runner:stopTask', 'mcp:status', 'mcp:remove', 'mcp:logout', 'mcp:add', 'mcp:desktopServers', 'mcp:importDesktop', 'term:mcpLogin', 'term:update', 'update:get', 'update:check', 'app:relaunch', 'term:write', 'term:resize', 'term:kill', 'remote:list', 'remote:attach', 'remote:stop', 'remote:start', 'plugins:list', 'plugins:details', 'plugins:act', 'plugins:updates', 'plugins:available', 'plugins:install', 'plugins:options', 'plugins:saveOptions', 'plugins:marketplaces', 'plugins:marketplaceAdd', 'plugins:marketplaceRemove', 'plugins:marketplaceUpdate', 'app:testSound', 'mcp:reconnect', 'runner:restart', 'term:shell', 'runner:btw', 'runner:fork', 'changes:diff', 'changes:fullFile', 'changes:openInEditor', 'app:stopLeftovers'])
       ipcMain.removeHandler(ch)
     stopAwake?.()
     runner.dispose()

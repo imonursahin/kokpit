@@ -6,6 +6,7 @@ import { focusAndNavigate, KokpitTray } from './tray'
 import { loadLoginPath } from './shellEnv'
 import { lockNavigation } from './navigation'
 import { contextMenuTemplate } from './contextMenu'
+import { QuickPrompt } from './quickPrompt'
 
 let main: BrowserWindow | null = null
 
@@ -81,14 +82,21 @@ void app.whenReady().then(async () => {
     loadPanel: (win) => loadRenderer(win, 'tray'),
     preload: PRELOAD
   })
+  const quick = new QuickPrompt({
+    preload: PRELOAD,
+    load: (win) => loadRenderer(win, 'quick'),
+    openSession: (id) => focusAndNavigate(mainWindow(), { page: 'session', id })
+  })
   const disposeIpc = registerIpc({
     onSessions: (items, showHeadless, menuBar) => tray.update(items, showHeadless, menuBar),
     onPlanUsage: (usage) => tray.setUsage(usage),
     onUnread: (list) => tray.setUnread(list),
     onMeetings: (list, minutes) => tray.setMeetings(list, minutes),
+    onSettings: (s) => quick.apply(s.quickPrompt, s.quickShotShortcut),
     mainWindow: () => (main && !main.isDestroyed() ? main : null)
   })
   app.on('will-quit', () => {
+    quick.dispose()
     tray.dispose()
     disposeIpc()
   })

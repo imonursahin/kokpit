@@ -10,6 +10,7 @@ import type { AvailablePlugin, MarketplaceInfo, PluginAction, PluginOption, Plug
 import type { DesktopServer, McpAddInput, McpServerInfo } from '../shared/mcp'
 import type { DetailFile, SessionDetailData, SubagentDetail, WorkflowRun } from '../shared/sessionDetail'
 import type { SessionIndexItem } from '../shared/sessionIndex'
+import type { QuickStatus } from '../shared/shortcut'
 
 const api = {
   pathForFile: (file: File): string => webUtils.getPathForFile(file),
@@ -39,6 +40,18 @@ const api = {
     join: (url: string): Promise<void> => ipcRenderer.invoke('tray:join', url),
     setHeight: (h: number): void => ipcRenderer.send('tray:height', h)
   },
+  quick: {
+    onOpen: (cb: (s: { image: ImageInput }) => void): (() => void) => {
+      const handler = (_e: IpcRendererEvent, s: { image: ImageInput }) => cb(s)
+      ipcRenderer.on('quick:open', handler)
+      return () => ipcRenderer.removeListener('quick:open', handler)
+    },
+    hide: (): Promise<void> => ipcRenderer.invoke('quick:hide'),
+    resize: (height: number): Promise<void> => ipcRenderer.invoke('quick:resize', height),
+    screenshot: (): Promise<ImageInput | null> => ipcRenderer.invoke('quick:screenshot'),
+    openSession: (id: string): Promise<void> => ipcRenderer.invoke('quick:openSession', id),
+    status: (): Promise<QuickStatus> => ipcRenderer.invoke('quick:status')
+  },
   updates: {
     get: (): Promise<UpdateStatus> => ipcRenderer.invoke('update:get'),
     check: (): Promise<UpdateStatus> => ipcRenderer.invoke('update:check'),
@@ -55,7 +68,9 @@ const api = {
   },
   settings: {
     get: (): Promise<KokpitSettings> => ipcRenderer.invoke('settings:get'),
-    update: (patch: Partial<KokpitSettings>): Promise<KokpitSettings> => ipcRenderer.invoke('settings:update', patch)
+    update: (patch: Partial<KokpitSettings>): Promise<KokpitSettings> => ipcRenderer.invoke('settings:update', patch),
+    export: (ui: { theme: string; quickReplies: unknown }): Promise<string | null> => ipcRenderer.invoke('settings:export', ui),
+    import: (): Promise<{ settings: KokpitSettings; ui: { theme?: unknown; quickReplies?: unknown }; skipped: string[] } | null> => ipcRenderer.invoke('settings:import')
   },
   rebuildIndex: (): Promise<boolean> => ipcRenderer.invoke('sessions:rebuild'),
   pickFiles: (): Promise<string[]> => ipcRenderer.invoke('dialog:pickFiles'),

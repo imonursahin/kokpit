@@ -1,0 +1,312 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import type { ImageInput } from '@shared/runner'
+import type { SessionIndexItem } from '@shared/sessionIndex'
+import type { LibraryRepo } from '@shared/library'
+import { relativeTime } from '@shared/time'
+import { Icon, Spinner } from '@/components/primitives'
+import { withImageMarkers } from '@/components/PastedImages'
+import { defaultRepo, findSessions } from '@/data/quickPrompt'
+
+type Target = { kind: 'new'; cwd: string } | { kind: 'session'; id: string }
+
+const MONO = "'Geist Mono',monospace"
+const CHIP: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 6px 0 9px', borderRadius: 7, background: 'var(--hover)', fontSize: 12, color: 'var(--tx2)', maxWidth: 300, minWidth: 0 }
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+
+function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button aria-label={label} onClick={onClick} className="menu-item" style={{ display: 'flex', borderRadius: 5, padding: 2, flexShrink: 0 }}>
+      <Icon name="close" size={14} color="var(--tx3)" />
+    </button>
+  )
+}
+
+export function QuickPrompt() {
+  const api = window.kokpit
+  const cardRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const [text, setText] = useState('')
+  const [images, setImages] = useState<ImageInput[]>([])
+  const [sessions, setSessions] = useState<SessionIndexItem[]>([])
+  const [repos, setRepos] = useState<LibraryRepo[]>([])
+  const [target, setTarget] = useState<Target>({ kind: 'new', cwd: '' })
+  const [picker, setPicker] = useState<'new' | 'session' | null>(null)
+  const [query, setQuery] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [shooting, setShooting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [nowMs, setNowMs] = useState(() => Date.now())
+
+  useEffect(() => {
+    document.documentElement.style.background = 'transparent'
+    document.body.style.background = 'transparent'
+  }, [])
+
+  const refresh = useCallback(() => {
+    if (!api) return
+    setNowMs(Date.now())
+    void Promise.all([api.listSessions().catch(() => []), api.library.list().then((l) => l.repos.filter((r) => !r.assistant)).catch(() => [])]).then(([items, list]) => {
+      setSessions(items)
+      setRepos(list)
+      setTarget((t) => (t.kind === 'new' && !list.some((r) => r.root === t.cwd) ? { kind: 'new', cwd: defaultRepo(items, list.map((r) => r.root)) } : t))
+    })
+  }, [api])
+
+  useEffect(() => {
+    if (!api) return
+    refresh()
+    return api.quick.onOpen(({ image }) => {
+      setText('')
+      setImages([image])
+      setError(null)
+      setPicker(null)
+      setQuery('')
+      refresh()
+      window.setTimeout(() => inputRef.current?.focus(), 0)
+    })
+  }, [api, refresh])
+
+  useLayoutEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`
+  }, [text])
+
+  useEffect(() => {
+    const el = cardRef.current
+    if (!el || !api) return
+    const ro = new ResizeObserver(() => void api.quick.resize(el.offsetHeight))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [api])
+
+  useEffect(() => {
+    if (picker === 'session') searchRef.current?.focus()
+  }, [picker])
+
+  const close = () => void api?.quick.hide()
+
+  const shoot = async () => {
+    if (!api || shooting || images.length >= 10) return
+    setShooting(true)
+    setError(null)
+    try {
+      const img = await api.quick.screenshot()
+      if (img) setImages((list) => [...list, img])
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setShooting(false)
+      inputRef.current?.focus()
+    }
+  }
+
+  const send = async (open: boolean) => {
+    if (!api || busy) return
+    const message = text.trim()
+    if (!message && !images.length) return
+    const prompt = withImageMarkers(message, images.length)
+    const pics = images.length ? images : undefined
+    setBusy(true)
+    setError(null)
+    try {
+      const s = await api.settings.get()
+      const turn = { model: s.defaultModel, effort: s.defaultEffort, mode: s.defaultMode }
+      let id: string
+      if (target.kind === 'new') {
+        if (!target.cwd) throw new Error('Pick a repository for the new session.')
+        id = (await api.runner.start({ cwd: target.cwd, prompt, images: pics, ...turn })).tempId
+      } else {
+        const live = (await api.runner.list()).find((l) => l.sessionId === target.id)
+        const item = sessions.find((i) => i.id === target.id)
+        if (live) {
+          await api.runner.send(live.sessionId, prompt, pics)
+          id = live.sessionId
+        } else {
+          if (!item) throw new Error('That session is gone. Pick another one.')
+          id = (await api.runner.start({ cwd: item.cwd, prompt, images: pics, resumeId: item.id, ...turn })).tempId
+        }
+      }
+      setText('')
+      setImages([])
+      if (open) await api.quick.openSession(id)
+      else close()
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const repoName = (cwd: string) => repos.find((r) => r.root === cwd)?.name ?? cwd.split('/').pop() ?? cwd
+  const picked = target.kind === 'session' ? sessions.find((s) => s.id === target.id) : undefined
+  const targetLabel = target.kind === 'new' ? `New session · ${target.cwd ? repoName(target.cwd) : 'pick a repo'}` : picked?.title || 'Pick a session'
+  const found = findSessions(sessions, query, 7)
+  const canSend = !busy && (!!text.trim() || images.length > 0)
+
+  return (
+    <div
+      ref={cardRef}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          if (picker) setPicker(null)
+          else close()
+        }
+      }}
+      style={{ display: 'flex', flexDirection: 'column', background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 14, overflow: 'hidden' }}
+    >
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '14px 16px 10px' }}>
+        <Icon name="bolt" size={20} color="var(--tx3)" style={{ marginTop: 2 }} />
+        <textarea
+          ref={inputRef}
+          value={text}
+          autoFocus
+          rows={1}
+          placeholder="Ask Claude…"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              void send(e.metaKey)
+            }
+          }}
+          style={{ flex: 1, resize: 'none', border: 0, outline: 0, background: 'transparent', color: 'var(--tx)', font: '15px/1.5 Geist, sans-serif', padding: 0 }}
+        />
+      </div>
+
+      {images.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '0 16px 10px 46px' }}>
+          {images.map((img, i) => (
+            <span key={i} style={{ ...CHIP, padding: '0 4px 0 3px' }}>
+              <img alt={`Screenshot ${i + 1}`} src={`data:${img.mediaType};base64,${img.data}`} style={{ height: 22, maxWidth: 60, borderRadius: 4, objectFit: 'cover' }} />
+              <RemoveButton label={`Remove screenshot ${i + 1}`} onClick={() => setImages((list) => list.filter((_, j) => j !== i))} />
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px 8px 12px', borderTop: '1px solid var(--line-soft)' }}>
+        <button onClick={() => void shoot()} disabled={shooting} className="menu-item" style={{ display: 'flex', alignItems: 'center', gap: 6, height: 28, padding: '0 8px', borderRadius: 7, fontSize: 12.5, color: 'var(--tx2)' }}>
+          {shooting ? <Spinner size={13} /> : <Icon name="screenshot_region" size={16} color="var(--tx3)" />}
+          Screenshot
+        </button>
+        <span style={{ flex: 1 }} />
+        <button
+          onClick={() => setPicker((p) => (p ? null : target.kind === 'session' ? 'session' : 'new'))}
+          aria-expanded={!!picker}
+          className="menu-item"
+          style={{ display: 'flex', alignItems: 'center', gap: 6, height: 28, padding: '0 6px 0 9px', borderRadius: 7, fontSize: 12.5, color: 'var(--tx)', maxWidth: 320, minWidth: 0, background: picker ? 'var(--hover)' : undefined }}
+        >
+          <Icon name={target.kind === 'new' ? 'add_circle' : 'forum'} size={15} color="var(--tx3)" />
+          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{targetLabel}</span>
+          <Icon name={picker ? 'expand_less' : 'expand_more'} size={16} color="var(--tx3)" />
+        </button>
+        <button
+          onClick={() => void send(false)}
+          disabled={!canSend}
+          title="Send (↵). Send and open in Kokpit (⌘↵)"
+          style={{ display: 'flex', alignItems: 'center', gap: 6, height: 28, padding: '0 10px', borderRadius: 7, fontSize: 12.5, fontWeight: 500, background: 'var(--pri)', color: 'var(--inv)', opacity: canSend ? 1 : 0.45 }}
+        >
+          {busy ? <Spinner size={12} /> : <Icon name="arrow_upward" size={15} color="var(--inv)" />}
+          Send
+        </button>
+      </div>
+
+      {error && <div style={{ padding: '0 16px 10px', fontSize: 12, color: 'var(--err)' }}>{error}</div>}
+
+      {picker && (
+        <div style={{ borderTop: '1px solid var(--line-soft)', padding: '8px 8px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div role="tablist" style={{ display: 'inline-flex', alignSelf: 'flex-start', gap: 2, padding: 2, background: 'var(--hover)', borderRadius: 8, fontSize: 12.5 }}>
+            {(['new', 'session'] as const).map((k) => (
+              <button
+                key={k}
+                role="tab"
+                aria-selected={picker === k}
+                onClick={() => setPicker(k)}
+                style={{ height: 24, padding: '0 10px', borderRadius: 6, color: picker === k ? 'var(--tx)' : 'var(--tx2)', ...(picker === k ? { background: 'var(--panel)', boxShadow: '0 0 0 1px var(--line)', fontWeight: 500 } : {}) }}
+              >
+                {k === 'new' ? 'New session' : 'Existing session'}
+              </button>
+            ))}
+          </div>
+          {picker === 'new' ? (
+            <div role="listbox" aria-label="Repository" style={{ display: 'flex', flexDirection: 'column', maxHeight: 220, overflow: 'auto' }}>
+              {repos.length === 0 && <span style={{ padding: '6px 8px', fontSize: 12.5, color: 'var(--tx3)' }}>No repositories yet. Start a session in Kokpit first.</span>}
+              {repos.map((r) => {
+                const on = target.kind === 'new' && target.cwd === r.root
+                return (
+                  <button
+                    key={r.root}
+                    role="option"
+                    aria-selected={on}
+                    onClick={() => {
+                      setTarget({ kind: 'new', cwd: r.root })
+                      setPicker(null)
+                      inputRef.current?.focus()
+                    }}
+                    className="menu-item"
+                    style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 7, textAlign: 'left', fontSize: 13 }}
+                  >
+                    <Icon name="folder" size={15} color="var(--tx3)" />
+                    <span style={{ fontWeight: on ? 600 : 400 }}>{r.name}</span>
+                    <span style={{ flex: 1, minWidth: 0, font: `11px ${MONO}`, color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.root}</span>
+                    {on && <Icon name="check" size={15} color="var(--tx2)" />}
+                  </button>
+                )
+              })}
+            </div>
+          ) : (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, height: 30, padding: '0 8px', borderRadius: 7, border: '1px solid var(--line)' }}>
+                <Icon name="search" size={15} color="var(--tx3)" />
+                <input
+                  ref={searchRef}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    const first = found[0]
+                    if (e.key === 'Enter' && first) {
+                      e.preventDefault()
+                      setTarget({ kind: 'session', id: first.id })
+                      setPicker(null)
+                      inputRef.current?.focus()
+                    }
+                  }}
+                  placeholder="Search sessions"
+                  style={{ flex: 1, border: 0, outline: 0, background: 'transparent', color: 'var(--tx)', fontSize: 13 }}
+                />
+              </div>
+              <div role="listbox" aria-label="Session" style={{ display: 'flex', flexDirection: 'column', maxHeight: 260, overflow: 'auto' }}>
+                {found.length === 0 && <span style={{ padding: '6px 8px', fontSize: 12.5, color: 'var(--tx3)' }}>No sessions match.</span>}
+                {found.map((s) => {
+                  const on = target.kind === 'session' && target.id === s.id
+                  return (
+                    <button
+                      key={s.id}
+                      role="option"
+                      aria-selected={on}
+                      onClick={() => {
+                        setTarget({ kind: 'session', id: s.id })
+                        setPicker(null)
+                        inputRef.current?.focus()
+                      }}
+                      className="menu-item"
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 7, textAlign: 'left', fontSize: 13, minWidth: 0 }}
+                    >
+                      <span style={{ fontWeight: on ? 600 : 400, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, flex: 1 }}>{s.title || 'Untitled'}</span>
+                      <span style={{ font: `11px ${MONO}`, color: 'var(--tx3)', whiteSpace: 'nowrap' }}>{[s.repo, s.branch].filter(Boolean).join(' / ')}</span>
+                      <span style={{ fontSize: 11.5, color: 'var(--tx3)', whiteSpace: 'nowrap', width: 52, textAlign: 'right' }}>{relativeTime(s.lastAt, nowMs)}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

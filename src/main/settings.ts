@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { dirname, resolve } from 'node:path'
 import { MODES } from '../shared/runner'
+import { normalizeShortcut } from '../shared/shortcut'
 import { DEFAULT_SETTINGS, EFFORT_CHOICES, GITHUB_REFRESH_CHOICES, MEETING_REMINDER_CHOICES, MAX_SESSION_TAGS, MAX_TAGS_PER_SESSION, MODEL_CHOICES, NOTIFY_EVENTS, TAG_COLORS, type KokpitSettings, type SessionTag } from '../shared/settings'
 
 export function sanitizeSettings(input: unknown, base: KokpitSettings = DEFAULT_SETTINGS, strict = true): KokpitSettings {
@@ -35,6 +36,11 @@ export function sanitizeSettings(input: unknown, base: KokpitSettings = DEFAULT_
   if (typeof o['menuBarMeetings'] === 'boolean') out.menuBarMeetings = o['menuBarMeetings']
   if (typeof o['doneSound'] === 'boolean') out.doneSound = o['doneSound']
   if (typeof o['claudeInChrome'] === 'boolean') out.claudeInChrome = o['claudeInChrome']
+  if (typeof o['quickPrompt'] === 'boolean') out.quickPrompt = o['quickPrompt']
+  if (typeof o['quickShotShortcut'] === 'string') {
+    const shortcut = normalizeShortcut(o['quickShotShortcut'])
+    if (shortcut || reject('A shortcut needs one or two of ⌘, ⌥, ⌃ or ⇧ and one key, at most three keys, for example ⌥⌘K')) out.quickShotShortcut = shortcut ?? out.quickShotShortcut
+  }
   const notify = o['notify']
   if (typeof notify === 'object' && notify !== null) {
     for (const e of NOTIFY_EVENTS) {

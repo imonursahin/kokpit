@@ -23,15 +23,20 @@ import { TerminalModal } from '@/components/TerminalModal'
 import { useUpdate } from '@/data/useUpdate'
 import { useModels } from '@/data/useModels'
 import { TAG_HEX } from '@/components/TagChip'
+import { shortcutFromKey, shortcutLabel, type QuickStatus } from '@shared/shortcut'
+import { loadReplies, repliesFromUnknown, saveReplies } from '@/data/quickReplies'
+
+const BACKUP_BUTTON = { display: 'inline-flex', alignItems: 'center', gap: 6, height: 30, padding: '0 12px', borderRadius: 7, border: '1px solid var(--line)', fontSize: 12.5, fontWeight: 500, background: 'var(--panel)', color: 'var(--tx)' } as const
 
 const MONO = "'Geist Mono',monospace"
 
-type SectionId = 'general' | 'connections' | 'quickReplies' | 'claude' | 'notifications' | 'github' | 'sessions' | 'doctor' | 'about'
+type SectionId = 'general' | 'connections' | 'quickReplies' | 'quickPrompt' | 'claude' | 'notifications' | 'github' | 'sessions' | 'doctor' | 'about'
 
 const SECTIONS: { id: SectionId; icon: string; label: string; sub: string }[] = [
   { id: 'general', icon: 'contrast', label: 'General', sub: 'How Kokpit looks' },
   { id: 'connections', icon: 'cable', label: 'Connections', sub: 'Claude uses these to read your tasks, open pull requests and post updates' },
   { id: 'quickReplies', icon: 'quickreply', label: 'Quick replies', sub: 'Ready messages you can drop into the message box from the button next to the paperclip' },
+  { id: 'quickPrompt', icon: 'keyboard_command_key', label: 'Quick prompt', sub: 'Send a screenshot and a message to Claude from any app' },
   { id: 'claude', icon: 'bolt', label: 'Claude', sub: 'Defaults for new sessions and which Claude Code runs them' },
   { id: 'notifications', icon: 'notifications', label: 'Notifications', sub: 'macOS alerts for sessions, pull requests and meetings' },
   { id: 'github', icon: 'merge', label: 'GitHub', sub: 'The pull requests page and the count in the sidebar' },
@@ -112,6 +117,69 @@ function Segmented<T extends string>({
         )
       })}
     </div>
+  )
+}
+
+function QuickPromptSettings({ settings, save }: { settings: KokpitSettings | null; save: (patch: Partial<KokpitSettings>) => Promise<unknown> }) {
+  const api = window.kokpit
+  const [status, setStatus] = useState<QuickStatus | null>(null)
+  const [recording, setRecording] = useState(false)
+  const enabled = settings?.quickPrompt ?? true
+  const shortcut = settings?.quickShotShortcut ?? ''
+
+  useEffect(() => {
+    let alive = true
+    void api?.quick.status().then((s) => alive && setStatus(s))
+    return () => {
+      alive = false
+    }
+  }, [api, enabled, shortcut])
+
+  useEffect(() => {
+    if (!recording) return
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === 'Escape') return setRecording(false)
+      const next = shortcutFromKey(e)
+      if (!next) return
+      setRecording(false)
+      void save({ quickShotShortcut: next })
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [recording, save])
+
+  const failed = enabled && !!status && status.shortcut === shortcut && !status.registered
+
+  return (
+    <Group>
+      <Row label="Quick prompt" hint="Pick an area of the screen from any app. A small box opens with it attached: write your message and send it to a new session or one you already have.">
+        <Toggle label="Quick prompt" on={enabled} onChange={(v) => void save({ quickPrompt: v })} />
+      </Row>
+      <Row
+        label="Shortcut"
+        hint={recording ? 'Press the new shortcut: one or two of ⌘ ⌥ ⌃ ⇧ and one key, at most three keys. Esc cancels.' : failed ? 'Another app already uses this shortcut. Pick a different one.' : 'Works while Kokpit is running, even with its window closed'}
+        dim={!enabled}
+      >
+        <button
+          onClick={() => setRecording((v) => !v)}
+          disabled={!enabled}
+          style={{
+            minWidth: 96,
+            height: 30,
+            padding: '0 12px',
+            borderRadius: 7,
+            border: `1px solid ${recording ? 'var(--pri)' : failed ? 'var(--err)' : 'var(--line)'}`,
+            font: "500 13px 'Geist Mono',monospace",
+            color: failed ? 'var(--err)' : 'var(--tx)',
+            background: 'var(--panel)'
+          }}
+        >
+          {recording ? 'Press keys…' : shortcut ? shortcutLabel(shortcut) : 'Set'}
+        </button>
+      </Row>
+    </Group>
   )
 }
 
@@ -474,6 +542,28 @@ export function SettingsPage({
       })
   }
 
+  const exportSettings = () => {
+    if (!window.kokpit) return
+    window.kokpit.settings
+      .export({ theme, quickReplies: loadReplies() })
+      .then((path) => path && setMsg({ tone: 'ok', text: `Settings saved to ${path}` }))
+      .catch((err: Error) => setMsg({ tone: 'err', text: err.message }))
+  }
+  const importSettings = () => {
+    if (!window.kokpit) return
+    window.kokpit.settings
+      .import()
+      .then(async (r) => {
+        if (!r) return
+        await onSettings({})
+        if (r.ui.theme === 'light' || r.ui.theme === 'dark' || r.ui.theme === 'system') onTheme(r.ui.theme)
+        const replies = repliesFromUnknown(r.ui.quickReplies)
+        if (replies) saveReplies(replies)
+        setMsg({ tone: 'ok', text: r.skipped.length ? `Settings imported. Skipped because they do not fit this Mac: ${r.skipped.join(', ')}` : 'Settings imported' })
+      })
+      .catch((err: Error) => setMsg({ tone: 'err', text: err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }))
+  }
+
   const save = (patch: Partial<KokpitSettings>, ok?: string) =>
     onSettings(patch)
       .then(() => ok && setMsg({ tone: 'ok', text: ok }))
@@ -572,9 +662,28 @@ export function SettingsPage({
               </Group>
             )}
 
+            {section === 'general' && (
+              <Group title="Backup">
+                <Row label="Export settings" hint="Saves every setting on these pages, the theme and your quick replies to a JSON file. Connections are not included, you sign in again after an import.">
+                  <button onClick={exportSettings} style={BACKUP_BUTTON}>
+                    <Icon name="download" size={15} color="var(--tx2)" />
+                    Export
+                  </button>
+                </Row>
+                <Row label="Import settings" hint="Pick a file you exported. Its settings apply right away. Values that do not fit this Mac, such as a missing folder, are skipped.">
+                  <button onClick={importSettings} style={BACKUP_BUTTON}>
+                    <Icon name="upload" size={15} color="var(--tx2)" />
+                    Import
+                  </button>
+                </Row>
+              </Group>
+            )}
+
             {section === 'connections' && <ConnectionsPanel />}
 
             {section === 'quickReplies' && <QuickRepliesSettings />}
+
+            {section === 'quickPrompt' && <QuickPromptSettings settings={settings} save={save} />}
 
             {section === 'claude' && (
               <>
