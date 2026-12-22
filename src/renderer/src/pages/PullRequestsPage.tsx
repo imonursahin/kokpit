@@ -3,6 +3,7 @@ import type { MyPullRequests, PullRequestInfo } from '@shared/integrations'
 import { jiraKeyFrom, type SessionIndexItem } from '@shared/sessionIndex'
 import { relativeTime } from '@shared/time'
 import { Icon, JiraKey, OpenButton, PrimaryButton } from '@/components/primitives'
+import { CopyLink } from '@/components/CopyLink'
 import { filterPrs, prStatus, sortPrs, type PrFilter, type PrTone } from '@/data/prStatus'
 
 const TONE_COLOR: Record<PrTone, string> = { failing: 'var(--err)', changes: 'var(--err)', ready: 'var(--ok)', running: 'var(--run)', open: 'transparent', draft: 'transparent' }
@@ -146,6 +147,7 @@ function PrRow({
           {pr.title}
         </span>
         <StatusChip pr={pr} />
+        <CopyLink url={pr.url} boxed />
         <OpenButton url={pr.url} />
       </div>
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 16px', paddingLeft: 27 }}>

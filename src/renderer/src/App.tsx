@@ -178,6 +178,8 @@ export function App() {
     if (page === 'session' && openItem && seen && (seen[openItem.id] ?? '') < openItem.lastAt) markSeen({ [openItem.id]: openItem.lastAt })
   }, [page, openItem, seen, markSeen])
 
+  const archivedList = useMemo(() => sessions.filter((s) => archived.has(s.id)), [sessions, archived])
+
   const visible = useMemo(() => {
     const lastAt = new Map(items.map((i) => [i.id, i.lastAt]))
     return sessions
@@ -306,6 +308,7 @@ export function App() {
           onAllow={allow}
           onArchive={archive}
           onUnarchive={unarchive}
+          archivedSessions={archivedList}
           onDelete={(id) => window.kokpit?.deleteSession(id) ?? Promise.reject(new Error('Not available'))}
           onPin={togglePin}
           pinOrder={pinOrder}
@@ -380,7 +383,9 @@ export function App() {
           running: false,
           files: [],
           filesSource: 'none',
-          filesRoot: null
+          filesRoot: null,
+          diffRoot: null,
+          diffSource: null
         }
         main = (
           <RealSessionDetailPage
@@ -447,6 +452,7 @@ export function App() {
               })
               if (req.branch) open(forked.sessionId)
             }}
+            onManageReplies={() => openSettingsSection('quickReplies', setPage)}
             onRestart={
               live || openItem?.cwd
                 ? () =>
@@ -485,9 +491,6 @@ export function App() {
                   }
                 : undefined
             }
-            onSavePlan={async (body) => {
-              await window.kokpit?.savePlan(id, body)
-            }}
             onStop={() => runner.interrupt(id)}
             onRespond={(requestId, decision, answers, note) => void runner.respond(id, requestId, decision, note, answers)}
             onRevert={(path) => window.kokpit?.revertFile(id, path) ?? Promise.reject(new Error('Not available'))}

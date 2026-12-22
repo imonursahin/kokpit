@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { ModelOption } from '@shared/runner'
 import { MODEL_CHOICES } from '@shared/settings'
+import { sortModels } from './modelSort'
 
-const FALLBACK: ModelOption[] = MODEL_CHOICES.map((m) => ({ id: m.id, label: m.label }))
+const FALLBACK: ModelOption[] = sortModels(MODEL_CHOICES.map((m) => ({ id: m.id, label: m.label })))
 let cached: ModelOption[] | null = null
 
 export function useModels(): ModelOption[] {
@@ -14,8 +15,8 @@ export function useModels(): ModelOption[] {
       .models()
       .then((list) => {
         if (!list.length) return
-        cached = list
-        if (alive) setModels(list)
+        cached = sortModels(list)
+        if (alive) setModels(cached)
       })
       .catch(() => {})
     return () => {

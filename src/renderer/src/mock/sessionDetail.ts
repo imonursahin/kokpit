@@ -4,7 +4,7 @@ import type { DiffFile } from '@/components/DiffFileHeader'
 import type { Step } from '@/components/StepRow'
 
 export type DetailMode = 'code' | 'plan' | 'approval'
-export type RightTab = 'changes' | 'plan' | 'terminal' | 'activity'
+export type RightTab = 'terminal' | 'activity'
 export type Rich = (string | { code: string })[]
 export type TextBlock = { kind: 'p'; text: Rich } | { kind: 'pre'; text: string }
 
@@ -39,31 +39,20 @@ export type ModeData = {
   running: boolean
   tab: RightTab
   hasChanges: boolean
-  hasPlan: boolean
 }
 
 export type DiffComment = { initials: string; author: string; body: Rich }
 export type DiffLine = { o: number | ''; n: number | ''; sign: '+' | '-' | ' ' | '@'; t: string; comment?: DiffComment }
-
-export type PlanBlock = { kind: 'h2'; text: string } | { kind: 'p'; text: Rich } | { kind: 'ol' | 'ul'; items: Rich[] }
-export type Plan = {
-  file: string
-  meta: string
-  title: string
-  subtitle?: string
-  blocks: PlanBlock[]
-  question?: string
-}
 
 export type DetailView = ModeData & {
   activeSince?: string
   files: DiffFile[]
   diff: Record<string, DiffLine[]>
   filesNote?: string
-  plan?: Plan
-  planMarkdown?: string
   linkPlaceholders: boolean
   selectableFiles: boolean
+  diffRoot?: string | null
+  diffSource?: 'git' | 'worktree' | null
 }
 
 export const MODELS = ['Opus 4.5', 'Sonnet 4.5', 'Haiku 4.5']
@@ -130,9 +119,8 @@ export const SESSION_DETAIL: Record<DetailMode, ModeData> = {
     model: 'Opus 4.5',
     thinking: 'Medium',
     running: true,
-    tab: 'changes',
-    hasChanges: true,
-    hasPlan: false
+    tab: 'activity',
+    hasChanges: true
   },
   plan: {
     header: {
@@ -185,9 +173,8 @@ export const SESSION_DETAIL: Record<DetailMode, ModeData> = {
     model: 'Opus 4.5',
     thinking: 'High',
     running: false,
-    tab: 'plan',
-    hasChanges: false,
-    hasPlan: true
+    tab: 'activity',
+    hasChanges: false
   },
   approval: {
     header: { ...webhookHeader, status: 'waiting', elapsed: '31 min', cost: '$2.07' },
@@ -231,9 +218,8 @@ export const SESSION_DETAIL: Record<DetailMode, ModeData> = {
     model: 'Sonnet 4.5',
     thinking: 'Medium',
     running: false,
-    tab: 'changes',
-    hasChanges: true,
-    hasPlan: false
+    tab: 'activity',
+    hasChanges: true
   }
 }
 
@@ -284,45 +270,3 @@ export const DIFF_LINES: DiffLine[] = [
   { o: '', n: 28, sign: '+', t: '  }' },
   { o: 18, n: 29, sign: ' ', t: '}' }
 ]
-
-export const PLAN: Plan = {
-  file: 'plan.md',
-  meta: 'v2 · updated 4 min ago · 640 words',
-  title: 'Migrate session store from Postgres to Redis',
-  subtitle: 'Plan · checkout-service · no code changes',
-  blocks: [
-    { kind: 'h2', text: 'Context' },
-    {
-      kind: 'p',
-      text: [
-        'Sessions live in the ',
-        { code: 'sessions' },
-        ' table (~2.4M rows). Every authenticated request reads a row and writes ',
-        { code: 'updated_at' },
-        '; p95 for ',
-        { code: '/api/*' },
-        ' spends 18 ms on it.'
-      ]
-    },
-    { kind: 'h2', text: 'Approach' },
-    {
-      kind: 'ol',
-      items: [
-        ['Add ', { code: 'RedisSessionStore' }, ' implementing the existing ', { code: 'SessionStore' }, ' interface.'],
-        ['Dual-write behind ', { code: 'SESSION_STORE=dual' }, ': write both, read Postgres.'],
-        ['Backfill sessions active in the last 30 days (~410k keys) off-peak.'],
-        ['Flip reads to Redis; keep Postgres writes for one week as fallback.'],
-        ['Remove the Postgres store and drop the table in a follow-up PR.']
-      ]
-    },
-    { kind: 'h2', text: 'Risks' },
-    {
-      kind: 'ul',
-      items: [
-        ['Eviction must be ', { code: 'volatile-ttl' }, ', not ', { code: 'allkeys-lru' }, ', or users get logged out under memory pressure.'],
-        ['Backfill at 1k writes/s takes about 6 minutes; run outside 09:00–21:00.']
-      ]
-    }
-  ],
-  question: 'TTL: match the current 30-day cookie, or shorten to 14 days?'
-}

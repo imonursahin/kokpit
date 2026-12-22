@@ -56,9 +56,10 @@ export type SessionDetailData = {
   running: boolean
   activeSince?: string
   files: DetailFile[]
-  filesSource: 'git' | 'transcript' | 'none'
+  filesSource: 'git' | 'transcript' | 'worktree' | 'none'
   filesRoot: string | null
-  plan?: { file: string; path: string; markdown: string; updatedAt: string }
+  diffRoot: string | null
+  diffSource: 'git' | 'worktree' | null
 }
 
 export type WorkflowStep = { agentId: string; label: string; phase: string; state: 'running' | 'done' | 'error'; startedAt?: string; endedAt?: string }

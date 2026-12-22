@@ -208,7 +208,9 @@ export function SearchPalette({
               {tabs[0]?.count ?? 0} results{remote?.indexing ? ' · indexing…' : ''}
             </span>
           )}
-          <span style={{ ...kbd, color: 'var(--tx3)' }}>esc</span>
+          <button onClick={onClose} aria-label="Close" title="Close" className="menu-item" style={{ display: 'flex', padding: 4, borderRadius: 6, cursor: 'pointer' }}>
+            <Icon name="close" size={18} color="var(--tx3)" />
+          </button>
         </div>
 
         <div

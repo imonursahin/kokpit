@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Notification, powerSaveBlocker, sh
 import { watch, type FSWatcher } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { readFile as readFileAsync, rm, writeFile as writeFileAsync } from 'node:fs/promises'
+import { rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import { jiraKeyFrom, type SessionIndexItem } from '../shared/sessionIndex'
@@ -34,11 +34,12 @@ import { focusAndNavigate } from './tray'
 import type { PlanUsage, UpdateStatus } from '../shared/settings'
 import { SearchIndex } from './search'
 import { relativeTime } from '../shared/time'
-import { buildDetail, buildSubagentDetail, readTaskOutput, readWorkflowRun, workingTreeFiles } from './sessions/detail'
+import { buildDetail, buildSubagentDetail, fullFileDiff, readTaskOutput, readWorkflowRun, workingTreeFiles } from './sessions/detail'
 import { revertFile } from './sessions/revert'
 import { KokpitSessions } from './sessions/origin'
 import { liveListStatus, readCliStatuses } from './sessions/live'
 import { listFiles, rankFiles } from './files'
+import { editorUrl } from './editor'
 import { appendMemory, runShell } from './shell'
 import { PROJECTS_DIR, SessionStore } from './sessions/store'
 
@@ -237,7 +238,6 @@ export function registerIpc(
     const processAlive = !!kokpitLive || readCliStatuses().has(id)
     const liveTasks = kokpitLive ? (kokpitLive.background ?? []).flatMap((t) => [t.taskId, t.toolUseId].filter((v): v is string => !!v)) : undefined
     const detail = await buildDetail(item, Date.now(), { maxTurns: limit, processAlive, liveTasks })
-    if (detail.plan?.path && existsSync(detail.plan.path)) planPaths.set(id, detail.plan.path)
     if (detail.filesRoot) revertable.set(id, { root: detail.filesRoot, paths: new Set(detail.files.map((f) => f.path)) })
     else revertable.delete(id)
     return detail
@@ -271,7 +271,6 @@ export function registerIpc(
     search.drop(item.file)
     kokpitSessions.remove(id)
     revertable.delete(id)
-    planPaths.delete(id)
     void broadcast()
   })
 
@@ -312,6 +311,18 @@ export function registerIpc(
   ipcMain.handle('changes:diff', (_e, cwd: unknown) => {
     if (typeof cwd !== 'string' || !cwd.startsWith('/')) throw new Error('This session has no folder')
     return workingTreeFiles(cwd)
+  })
+  ipcMain.handle('changes:fullFile', (_e, root: unknown, path: unknown, source: unknown) => {
+    if (typeof root !== 'string' || !root.startsWith('/') || typeof path !== 'string' || (source !== 'git' && source !== 'worktree')) throw new Error('invalid request')
+    return fullFileDiff(root, path, source)
+  })
+  ipcMain.handle('changes:openInEditor', async (_e, root: unknown, path: unknown, line: unknown) => {
+    try {
+      await shell.openExternal(editorUrl(root, path, line))
+    } catch (err) {
+      const msg = (err as Error).message
+      throw new Error(/outside|not on disk|invalid/.test(msg) ? msg : 'VS Code did not open. Is it installed?')
+    }
   })
   ipcMain.handle('remote:list', () => remote.list())
   ipcMain.handle('remote:attach', (_e, id: unknown) => remote.attach(assertSessionId(id)))
@@ -608,15 +619,6 @@ export function registerIpc(
       : await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'] })
     return res.canceled ? [] : res.filePaths
   })
-  const planPaths = new Map<string, string>()
-  ipcMain.handle('plan:save', async (_e, id: unknown, body: unknown) => {
-    if (typeof id !== 'string' || typeof body !== 'string') throw new Error('invalid plan save')
-    const path = planPaths.get(id)
-    if (!path) throw new Error('This plan is not a file Kokpit can save; reopen the session')
-    if (Buffer.byteLength(body) > 512 * 1024) throw new Error('Plan is too large')
-    await writeFileAsync(path, body.endsWith('\n') ? body : `${body}\n`, 'utf8')
-    return (await readFileAsync(path, 'utf8')).length
-  })
 
   ipcMain.handle('runner:list', () => runner.list())
   ipcMain.handle('runner:start', (_e, req: unknown) => {
@@ -656,7 +658,7 @@ export function registerIpc(
     watcher?.close()
     ipcMain.removeHandler('sessions:list')
     ipcMain.removeHandler('sessions:detail')
-    for (const ch of ['library:list', 'library:save', 'library:create', 'library:createFile', 'library:import', 'library:delete', 'search:query', 'runner:list', 'runner:start', 'runner:send', 'runner:respond', 'runner:interrupt', 'runner:commands', 'runner:models', 'runner:cancelQueued', 'runner:rewindFiles', 'files:mention', 'shell:run', 'memory:append', 'runner:setMode', 'integrations:status', 'integrations:connectJira', 'integrations:connectGithub', 'integrations:connectGoogle', 'calendar:events', 'integrations:disconnect', 'jira:issues', 'jira:issue', 'github:prs', 'app:user', 'changes:revert', 'github:prsByUrl', 'settings:get', 'settings:update', 'app:info', 'app:openFolder', 'app:keepAwake', 'app:doctor', 'app:planUsage', 'tray:refreshUsage', 'app:testNotification', 'sessions:rebuild', 'dialog:pickFiles', 'plan:save', 'jira:comment', 'github:mine', 'github:counts', 'sessions:rename', 'sessions:delete', 'sessions:subagent', 'sessions:workflow', 'sessions:taskOutput', 'runner:stopTask', 'mcp:status', 'mcp:remove', 'mcp:logout', 'mcp:add', 'mcp:desktopServers', 'mcp:importDesktop', 'term:mcpLogin', 'term:update', 'update:get', 'update:check', 'app:relaunch', 'term:write', 'term:resize', 'term:kill', 'remote:list', 'remote:attach', 'remote:stop', 'remote:start', 'plugins:list', 'plugins:details', 'plugins:act', 'plugins:updates', 'plugins:available', 'plugins:install', 'plugins:options', 'plugins:saveOptions', 'plugins:marketplaces', 'plugins:marketplaceAdd', 'plugins:marketplaceRemove', 'plugins:marketplaceUpdate', 'app:testSound', 'mcp:reconnect', 'runner:restart', 'term:shell', 'runner:btw', 'runner:fork', 'changes:diff', 'app:stopLeftovers'])
+    for (const ch of ['library:list', 'library:save', 'library:create', 'library:createFile', 'library:import', 'library:delete', 'search:query', 'runner:list', 'runner:start', 'runner:send', 'runner:respond', 'runner:interrupt', 'runner:commands', 'runner:models', 'runner:cancelQueued', 'runner:rewindFiles', 'files:mention', 'shell:run', 'memory:append', 'runner:setMode', 'integrations:status', 'integrations:connectJira', 'integrations:connectGithub', 'integrations:connectGoogle', 'calendar:events', 'integrations:disconnect', 'jira:issues', 'jira:issue', 'github:prs', 'app:user', 'changes:revert', 'github:prsByUrl', 'settings:get', 'settings:update', 'app:info', 'app:openFolder', 'app:keepAwake', 'app:doctor', 'app:planUsage', 'tray:refreshUsage', 'app:testNotification', 'sessions:rebuild', 'dialog:pickFiles', 'jira:comment', 'github:mine', 'github:counts', 'sessions:rename', 'sessions:delete', 'sessions:subagent', 'sessions:workflow', 'sessions:taskOutput', 'runner:stopTask', 'mcp:status', 'mcp:remove', 'mcp:logout', 'mcp:add', 'mcp:desktopServers', 'mcp:importDesktop', 'term:mcpLogin', 'term:update', 'update:get', 'update:check', 'app:relaunch', 'term:write', 'term:resize', 'term:kill', 'remote:list', 'remote:attach', 'remote:stop', 'remote:start', 'plugins:list', 'plugins:details', 'plugins:act', 'plugins:updates', 'plugins:available', 'plugins:install', 'plugins:options', 'plugins:saveOptions', 'plugins:marketplaces', 'plugins:marketplaceAdd', 'plugins:marketplaceRemove', 'plugins:marketplaceUpdate', 'app:testSound', 'mcp:reconnect', 'runner:restart', 'term:shell', 'runner:btw', 'runner:fork', 'changes:diff', 'changes:fullFile', 'changes:openInEditor', 'app:stopLeftovers'])
       ipcMain.removeHandler(ch)
     stopAwake?.()
     runner.dispose()

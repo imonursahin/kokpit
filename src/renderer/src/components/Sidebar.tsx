@@ -129,16 +129,7 @@ function Row({ item, active, onSelect }: { item: NavItem; active: boolean; onSel
         </span>
       )}
       {item.warn && <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--wait)' }} />}
-      {item.count && (
-        <span className={item.keyHint ? 'nav-count' : undefined} style={{ fontSize: 12, color: 'var(--tx3)' }}>
-          {item.count}
-        </span>
-      )}
-      {item.keyHint && (
-        <span className={item.count ? 'nav-hint' : 'nav-hint nav-hint-only'} style={{ font: "400 10.5px/1 'Geist Mono',monospace", color: 'var(--tx3)', textAlign: 'right' }}>
-          {item.keyHint}
-        </span>
-      )}
+      {item.count && <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{item.count}</span>}
     </button>
   )
 }
@@ -439,6 +430,15 @@ export function Sidebar({
         <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, letterSpacing: '-.01em' }}>Kokpit</span>
         <KeepAwake />
         <button
+          onClick={onToggleTheme}
+          title={`Theme: ${theme} · click to switch`}
+          aria-label={`Theme: ${theme}. Switch theme`}
+          style={{ display: 'flex', borderRadius: 6, padding: 2 }}
+          className="menu-item"
+        >
+          <Icon name={theme === 'light' ? 'light_mode' : theme === 'dark' ? 'dark_mode' : 'contrast'} size={17} color="var(--tx3)" />
+        </button>
+        <button
           onClick={() => onSelect('settings')}
           title={counts.connectionWarning ? 'Settings · a connection needs attention (⌘,)' : 'Settings (⌘,)'}
           aria-label={counts.connectionWarning ? 'Settings, a connection needs attention' : 'Settings'}
@@ -448,15 +448,6 @@ export function Sidebar({
         >
           <Icon name="settings" size={17} color={current === 'settings' ? 'var(--tx)' : 'var(--tx3)'} />
           {counts.connectionWarning && <span style={{ position: 'absolute', top: 0, right: 0, width: 7, height: 7, borderRadius: '50%', background: 'var(--wait)', boxShadow: '0 0 0 2px var(--side)' }} />}
-        </button>
-        <button
-          onClick={onToggleTheme}
-          title={`Theme: ${theme} · click to switch`}
-          aria-label={`Theme: ${theme}. Switch theme`}
-          style={{ display: 'flex', borderRadius: 6, padding: 2 }}
-          className="menu-item"
-        >
-          <Icon name={theme === 'light' ? 'light_mode' : theme === 'dark' ? 'dark_mode' : 'contrast'} size={17} color="var(--tx3)" />
         </button>
       </div>
     </aside>

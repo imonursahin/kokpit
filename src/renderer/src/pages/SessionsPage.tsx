@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { SessionStatus, SessionSummary } from '@shared/types'
-import { SESSION_COLS, SessionRow } from '@/components/SessionRow'
+import { SESSION_COLS_NO_COST, SessionRow } from '@/components/SessionRow'
 import { SelectChip } from '@/components/Menu'
 import { Icon, PrimaryButton, SecondaryButton } from '@/components/primitives'
 import { canDelete, deleteMany, rangeBetween, type DeleteResult } from '@/data/bulkDelete'
+import { dateGroup, matchesSession } from '@/data/sessionGroups'
 
 export type LoadState = 'list' | 'loading' | 'empty' | 'error'
 
@@ -186,6 +187,7 @@ export function SessionsPage({
   onAllow,
   onArchive,
   onUnarchive,
+  archivedSessions = [],
   onDelete,
   onPin,
   pinOrder = [],
@@ -203,6 +205,7 @@ export function SessionsPage({
   onAllow: (id: string, askId?: string) => void
   onArchive: (id: string) => void
   onUnarchive?: (id: string) => void
+  archivedSessions?: SessionSummary[]
   onDelete?: (id: string) => Promise<void>
   onPin: (id: string) => void
   pinOrder?: string[]
@@ -212,6 +215,7 @@ export function SessionsPage({
   onRetry: () => void
   onViewLogs: () => void
 }) {
+  const [view, setView] = useState<'active' | 'archived'>('active')
   const [tab, setTab] = useState<Tab>('all')
   const [tag, setTag] = useState('')
   const [query, setQuery] = useState('')
@@ -239,22 +243,17 @@ export function SessionsPage({
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase()
+    if (view === 'archived') return archivedSessions.filter((s) => matchesSession(s, q))
     return (q || activeTag ? sessions : scoped)
       .filter(
         (s) =>
           (tab === 'all' || s.status === tab) &&
           (!activeTag || !!s.tags?.some((t) => t.name === activeTag)) &&
-          (!q || s.title.toLowerCase().includes(q))
+          matchesSession(s, q)
       )
       .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (a.pinned && b.pinned ? pinOrder.indexOf(a.id) - pinOrder.indexOf(b.id) : 0))
-  }, [sessions, scoped, tab, activeTag, query, pinOrder])
+  }, [sessions, scoped, tab, activeTag, query, pinOrder, view, archivedSessions])
   const [drag, setDrag] = useState<{ id: string; over?: string } | null>(null)
-  const [undo, setUndo] = useState<{ id: string; title: string } | null>(null)
-  useEffect(() => {
-    if (!undo) return
-    const t = setTimeout(() => setUndo(null), 8000)
-    return () => clearTimeout(t)
-  }, [undo])
   const dropPin = (target: string) => {
     if (!drag || drag.id === target || !onReorderPins) return setDrag(null)
     onReorderPins(movePin(rows.filter((r) => r.pinned).map((r) => r.id), drag.id, target))
@@ -320,10 +319,9 @@ export function SessionsPage({
         onOpen(selected.id)
       } else if ((e.key === 'y' || e.key === 'Y') && selected?.status === 'waiting') {
         onAllow(selected.id, selected.askId)
-      } else if (e.key === 'Backspace' && selected) {
+      } else if (e.key === 'Backspace' && selected && view === 'active') {
         onArchive(selected.id)
-        setUndo({ id: selected.id, title: selected.title })
-      } else if ((e.key === 'p' || e.key === 'P') && selected) {
+      } else if ((e.key === 'p' || e.key === 'P') && selected && view === 'active') {
         onPin(selected.id)
       } else if (e.key === '/') {
         e.preventDefault()
@@ -341,9 +339,11 @@ export function SessionsPage({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [state, rows, selectedId, selected, onOpen, onAllow, onArchive, onPin, dialog, picked.length])
+  }, [state, rows, selectedId, selected, onOpen, onAllow, onArchive, onPin, dialog, picked.length, view])
 
   const isList = state === 'list'
+  const nowMs = Date.now()
+  const labelOf = (s: SessionSummary): string => (s.pinned && view === 'active' ? 'Pinned' : dateGroup(s, nowMs))
 
   return (
     <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--panel)' }}>
@@ -388,6 +388,29 @@ export function SessionsPage({
           pointerEvents: isList ? 'auto' : 'none'
         }}
       >
+        <div role="tablist" aria-label="Sessions view" style={{ display: 'flex', alignItems: 'center', gap: 2, padding: 2, background: 'var(--hover)', borderRadius: 8, fontSize: 12.5, color: 'var(--tx2)' }}>
+          {(
+            [
+              ['active', 'Sessions', sessions.length],
+              ['archived', 'Archived', archivedSessions.length]
+            ] as const
+          ).map(([id, label, n]) => (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={view === id}
+              onClick={() => {
+                setView(id)
+                setChecked(new Set())
+              }}
+              style={{ height: 26, padding: '0 10px', borderRadius: 6, display: 'flex', alignItems: 'center', gap: 6, ...(view === id ? { background: 'var(--panel)', boxShadow: '0 0 0 1px var(--line)', fontWeight: 500, color: 'var(--tx)' } : {}) }}
+            >
+              {label}
+              <span style={{ color: 'var(--tx3)', fontWeight: 400 }}>{n}</span>
+            </button>
+          ))}
+        </div>
+        {view === 'active' && (
         <div
           style={{
             display: 'flex',
@@ -445,7 +468,8 @@ export function SessionsPage({
             )
           })}
         </div>
-        {tagNames.length > 0 && (
+        )}
+        {view === 'active' && tagNames.length > 0 && (
           <SelectChip label="Tag" value={activeTag} onChange={setTag} options={[{ value: '', label: 'Any' }, ...tagNames.map((n) => ({ value: n, label: n }))]} />
         )}
         <span style={{ flex: 1 }} />
@@ -468,7 +492,7 @@ export function SessionsPage({
             ref={filterRef}
             className="bare"
             style={{ flex: 1 }}
-            placeholder="Filter by title"
+            placeholder="Filter by title, repo or branch"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -506,11 +530,16 @@ export function SessionsPage({
           </button>
         </div>
       )}
+      <div ref={listRef} style={{ flex: 1, minHeight: 0, overflow: isList ? 'auto' : 'hidden', display: 'flex', flexDirection: 'column' }}>
       <div
         style={{
-          position: 'relative',
+          position: 'sticky',
+          top: 0,
+          zIndex: 4,
+          flexShrink: 0,
+          background: 'var(--panel)',
           display: 'grid',
-          gridTemplateColumns: SESSION_COLS,
+          gridTemplateColumns: SESSION_COLS_NO_COST,
           columnGap: 16,
           padding: '8px 28px',
           fontSize: 11.5,
@@ -535,15 +564,12 @@ export function SessionsPage({
         <span>Jira</span>
         <span>PR</span>
         <span style={{ textAlign: 'right' }}>Activity</span>
-        <span style={{ textAlign: 'right' }}>Cost</span>
       </div>
 
-      <div ref={listRef} style={{ flex: 1, minHeight: 0, overflow: isList ? 'auto' : 'hidden', display: 'flex', flexDirection: 'column' }}>
         {isList &&
           rows.map((s, i) => (
             <Fragment key={s.id}>
-              {i === 0 && s.pinned && <GroupLabel first>Pinned</GroupLabel>}
-              {!s.pinned && rows[i - 1]?.pinned && <GroupLabel>Others</GroupLabel>}
+              {(i === 0 || labelOf(rows[i - 1] as SessionSummary) !== labelOf(s)) && <GroupLabel first={i === 0}>{labelOf(s)}</GroupLabel>}
               <div
                 className={`sel-wrap${picked.length ? ' any' : ''}`}
                 draggable={!!s.pinned && !!onReorderPins}
@@ -588,29 +614,38 @@ export function SessionsPage({
                 <SessionRow
                   s={s}
                   selected={s.id === selectedId}
+                  hideCost
                   onOpen={() => onOpen(s.id)}
                   onAllow={() => onAllow(s.id, s.askId)}
-                  onPin={() => onPin(s.id)}
+                  onPin={view === 'active' ? () => onPin(s.id) : undefined}
+                  onArchive={view === 'active' ? () => onArchive(s.id) : undefined}
+                  onRestore={view === 'archived' && onUnarchive ? () => onUnarchive(s.id) : undefined}
                 />
               </div>
             </Fragment>
           ))}
 
-        {undo && onUnarchive && (
-          <div role="status" style={{ position: 'sticky', bottom: 12, alignSelf: 'center', zIndex: 5, display: 'flex', alignItems: 'center', gap: 12, padding: '8px 10px 8px 14px', borderRadius: 10, background: 'var(--tx)', color: 'var(--panel)', fontSize: 12.5, boxShadow: 'var(--pop)' }}>
-            <span style={{ maxWidth: 360, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Archived {undo.title}</span>
-            <button
-              onClick={() => {
-                onUnarchive(undo.id)
-                setUndo(null)
-              }}
-              style={{ fontWeight: 600, padding: '2px 8px', borderRadius: 6, cursor: 'pointer', color: 'var(--panel)', border: '1px solid currentColor' }}
-            >
-              Undo
-            </button>
-          </div>
+        {isList && rows.length === 0 && (
+          <CenterState>
+            <div style={{ fontSize: 15, fontWeight: 600 }}>{view === 'archived' && archivedSessions.length === 0 ? 'Nothing archived yet' : 'No sessions match'}</div>
+            <div style={{ maxWidth: 340, fontSize: 13, lineHeight: 1.55, color: 'var(--tx2)' }}>
+              {view === 'archived' && archivedSessions.length === 0 ? 'Archive a session from the list and it will wait here until you restore it.' : 'Nothing fits the filters you set.'}
+            </div>
+            {(query || tab !== 'all' || activeTag) && (
+              <SecondaryButton
+                onClick={() => {
+                  setQuery('')
+                  setTab('all')
+                  setTag('')
+                }}
+              >
+                Clear filters
+              </SecondaryButton>
+            )}
+          </CenterState>
         )}
-        {isList && olderCount > 0 && (
+
+        {isList && view === 'active' && olderCount > 0 && !query.trim() && !activeTag && (
           <button
             onClick={() => setShowAll(true)}
             style={{ alignSelf: 'center', display: 'flex', alignItems: 'center', gap: 6, margin: '18px 0 24px', height: 32, padding: '0 14px', border: '1px solid var(--line)', borderRadius: 8, fontSize: 12.5, fontWeight: 500, color: 'var(--tx2)', cursor: 'pointer', flexShrink: 0 }}
@@ -626,7 +661,7 @@ export function SessionsPage({
               key={i}
               style={{
                 display: 'grid',
-                gridTemplateColumns: SESSION_COLS,
+                gridTemplateColumns: SESSION_COLS_NO_COST,
                 columnGap: 16,
                 alignItems: 'center',
                 padding: '10px 28px',
@@ -643,7 +678,6 @@ export function SessionsPage({
               <span style={{ height: 16, width: 62, borderRadius: 4, background: 'var(--hover)' }} />
               <span style={{ height: 8, width: 34, borderRadius: 4, background: 'var(--hover)' }} />
               <span style={{ height: 8, width: 44, borderRadius: 4, background: 'var(--hover)', justifySelf: 'end' }} />
-              <span style={{ height: 8, width: 36, borderRadius: 4, background: 'var(--hover)', justifySelf: 'end' }} />
             </div>
           ))}
 

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { createReadStream } from 'node:fs'
 import { open, readdir, readFile, stat } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import type { SessionIndexItem } from '../../shared/sessionIndex'
@@ -16,7 +16,6 @@ const run = promisify(execFile)
 const MAX_TURNS = 60
 const MAX_TEXT = 200_000
 const MAX_OUTPUT = 8000
-const MAX_PLAN = 200_000
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -312,14 +311,14 @@ async function unpushedBase(root: string): Promise<string> {
   return 'HEAD'
 }
 
-export async function gitFiles(root: string, paths: string[], since?: string): Promise<DetailFile[]> {
+export async function gitFiles(root: string, paths: string[], since?: string, context = 3): Promise<DetailFile[]> {
   if (!paths.length) return []
   const relPaths = paths.map((p) => rel(p, root))
   const opts = { cwd: root, maxBuffer: 32 * 1024 * 1024, timeout: 15_000 }
   let diff = ''
   try {
     const base = since ?? (await unpushedBase(root))
-    diff = (await run('git', ['diff', '--no-color', '--no-ext-diff', '-U3', base, '--', ...relPaths], opts)).stdout
+    diff = (await run('git', ['diff', '--no-color', '--no-ext-diff', `-U${context}`, base, '--', ...relPaths], opts)).stdout
   } catch (err) {
     if (!/bad revision|unknown revision|ambiguous argument 'HEAD'/i.test((err as Error).message)) throw err
   }
@@ -345,6 +344,18 @@ export async function gitFiles(root: string, paths: string[], since?: string): P
 }
 
 const MAX_DIFF_LINES = 2000
+
+const MAX_FULL_LINES = 6000
+
+export async function fullFileDiff(root: string, path: string, source: 'git' | 'worktree'): Promise<{ lines: DetailFile['lines']; truncated: boolean }> {
+  const top = gitRoot(root)
+  if (!top || top !== root) throw new Error('This folder is not a git repository')
+  const abs = resolve(root, path)
+  if (abs !== root && !abs.startsWith(`${root}/`)) throw new Error('That file is outside the repository')
+  const [file] = await gitFiles(root, [abs], source === 'worktree' ? 'HEAD' : undefined, 1_000_000)
+  const lines = file?.lines ?? []
+  return lines.length > MAX_FULL_LINES ? { lines: lines.slice(0, MAX_FULL_LINES), truncated: true } : { lines, truncated: false }
+}
 
 export async function workingTreeFiles(cwd: string): Promise<DetailFile[]> {
   const root = gitRoot(cwd)
@@ -386,8 +397,6 @@ export async function buildDetail(item: SessionIndexItem, nowMs = Date.now(), op
   const steps = new Map<string, DetailStep>()
   const seen = new Set<string>()
   const edits: EditRecord[] = []
-  let planPath = ''
-  let planFallback = ''
   let current: ClaudeTurn | null = null
   let turnStart = ''
   let turnEnd = ''
@@ -629,10 +638,6 @@ export async function buildDetail(item: SessionIndexItem, nowMs = Date.now(), op
           else
             for (const e of (Array.isArray(input['edits']) ? input['edits'] : []).filter(isObj))
               edits.push({ path, oldText: str(e['old_string']), newText: str(e['new_string']), created: false })
-          if (PLAN_FILE.test(path)) {
-            planPath = path
-            if (name === 'Write') planFallback = str(input['content'])
-          }
         }
       }
     }
@@ -685,24 +690,21 @@ export async function buildDetail(item: SessionIndexItem, nowMs = Date.now(), op
       console.log(`[kokpit] git diff failed in ${root}: ${(err as Error).message}`)
     }
   }
-  if (!fromGit && edits.length) {
+  if (!files.length && item.cwd && gitRoot(item.cwd)) {
+    try {
+      files = await workingTreeFiles(item.cwd)
+      filesSource = files.length ? 'worktree' : 'none'
+    } catch (err) {
+      console.log(`[kokpit] working tree diff failed in ${item.cwd}: ${(err as Error).message}`)
+    }
+  }
+  if (!files.length && edits.length) {
     const base = root ?? item.cwd
     files = transcriptFiles(
       edits.filter((e) => !PLAN_FILE.test(e.path) && e.path.startsWith(`${base}/`)),
       base
     )
     filesSource = files.length ? 'transcript' : 'none'
-  }
-
-  let plan: SessionDetailData['plan']
-  if (planPath) {
-    try {
-      const st = await stat(planPath)
-      const markdown = st.size <= MAX_PLAN ? await readFile(planPath, 'utf8') : planFallback
-      plan = { file: planPath.split('/').pop() ?? planPath, path: planPath, markdown, updatedAt: st.mtime.toISOString() }
-    } catch {
-      if (planFallback) plan = { file: planPath.split('/').pop() ?? planPath, path: planPath, markdown: planFallback, updatedAt: item.lastAt }
-    }
   }
 
   const earlierCount = Math.max(0, turns.length - maxTurns)
@@ -727,7 +729,8 @@ export async function buildDetail(item: SessionIndexItem, nowMs = Date.now(), op
     files,
     filesSource,
     filesRoot: filesSource === 'git' ? root : null,
-    plan
+    diffRoot: filesSource === 'git' ? root : filesSource === 'worktree' ? gitRoot(item.cwd) : null,
+    diffSource: filesSource === 'git' || filesSource === 'worktree' ? filesSource : null
   }
 }
 

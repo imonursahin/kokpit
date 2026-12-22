@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useDismiss } from '@/data/useDismiss'
 import { Icon } from './primitives'
 
 export function SelectChip({
@@ -15,14 +16,7 @@ export function SelectChip({
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false)
-    }
-    window.addEventListener('mousedown', close)
-    return () => window.removeEventListener('mousedown', close)
-  }, [open])
+  useDismiss(open, ref, () => setOpen(false))
 
   const current = options.find((o) => o.value === value)?.label ?? value
 

@@ -1,10 +1,9 @@
-import { weekDelta, weekTotals } from '@/data/spend'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Page, SessionSummary } from '@shared/types'
 import type { SessionIndexItem } from '@shared/sessionIndex'
 import type { DoctorCheck, PlanUsage, PlanWindow } from '@shared/settings'
 import { Icon, PrimaryButton } from '@/components/primitives'
-import { SessionRow } from '@/components/SessionRow'
+import { SESSION_COLS_COMPACT_NO_COST, SessionRow } from '@/components/SessionRow'
 import { DoctorButton } from '@/components/DoctorButton'
 import { openAboutSettings, openSettingsSection, useUpdate } from '@/data/useUpdate'
 
@@ -107,18 +106,18 @@ const CARD = { border: '1px solid var(--line)', borderRadius: 12, padding: '14px
 function CardTitle({ title, hint }: { title: string; hint?: string }) {
   return (
     <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-      <span style={{ fontSize: 13, fontWeight: 600 }}>{title}</span>
+      <span style={{ fontSize: 13, color: 'var(--tx2)' }}>{title}</span>
       {hint && <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{hint}</span>}
     </div>
   )
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function StatCard({ label, value, hint }: { label: string; value: string; hint: string }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
-      <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{label}</span>
-      <span style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-.02em', fontVariantNumeric: 'tabular-nums' }}>{value}</span>
-      {hint && <span style={{ fontSize: 11.5, color: 'var(--tx3)' }}>{hint}</span>}
+    <div style={{ ...CARD, gap: 6, padding: '16px 18px' }}>
+      <span style={{ fontSize: 13, color: 'var(--tx2)' }}>{label}</span>
+      <span style={{ fontSize: 26, fontWeight: 600, letterSpacing: '-.02em', fontVariantNumeric: 'tabular-nums', lineHeight: 1.15 }}>{value}</span>
+      <span style={{ fontSize: 12, color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{hint}</span>
     </div>
   )
 }
@@ -126,14 +125,11 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 function CostChart({ days }: { days: Day[] }) {
   const [hover, setHover] = useState<number | null>(null)
   const max = Math.max(...days.map((d) => d.cost), 0.01)
-  const h = 64
-  const todayIndex = days.length - 1
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <div role="list" aria-label="Cost per day, last 7 days" style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: h + 18, position: 'relative' }}>
+    <div style={{ flex: 1, minHeight: 120, display: 'flex', flexDirection: 'column' }}>
+      <div role="list" aria-label="Cost per day, last 7 days" style={{ flex: 1, display: 'flex', alignItems: 'flex-end', gap: 10, borderBottom: '1px solid var(--line)' }}>
         {days.map((d, i) => {
-          const barH = d.cost > 0 ? Math.max(3, Math.round((d.cost / max) * h)) : 2
-          const on = hover === i || (hover === null && i === todayIndex)
+          const pct = d.cost > 0 ? Math.max(2, (d.cost / max) * 80) : 0
           return (
             <div
               key={d.start}
@@ -141,18 +137,18 @@ function CostChart({ days }: { days: Day[] }) {
               aria-label={`${d.label}: ${usd(d.cost)}`}
               onMouseEnter={() => setHover(i)}
               onMouseLeave={() => setHover(null)}
-              style={{ flex: 1, height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center', gap: 4, cursor: 'default' }}
+              style={{ flex: 1, height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center', gap: 5, cursor: 'default' }}
             >
-              <span style={{ fontSize: 11, fontVariantNumeric: 'tabular-nums', color: on ? 'var(--tx)' : 'transparent', fontWeight: 500 }}>{usd(d.cost)}</span>
-              <span style={{ width: '100%', maxWidth: 34, height: barH, borderRadius: '4px 4px 2px 2px', background: d.cost > 0 ? 'var(--tx)' : 'var(--line)', opacity: d.cost > 0 ? (on ? 0.9 : 0.35) : 1 }} />
+              <span style={{ fontSize: 11, fontVariantNumeric: 'tabular-nums', fontWeight: 500, color: hover === i ? 'var(--tx)' : 'transparent' }}>{usd(d.cost)}</span>
+              <span style={{ width: '100%', maxWidth: 28, height: `${pct}%`, borderRadius: '4px 4px 0 0', background: 'var(--tx)', opacity: hover === null || hover === i ? 0.82 : 0.4 }} />
             </div>
           )
         })}
       </div>
-      <div style={{ display: 'flex', gap: 6 }}>
-        {days.map((d, i) => (
-          <span key={d.start} style={{ flex: 1, textAlign: 'center', fontSize: 11, color: i === todayIndex ? 'var(--tx)' : 'var(--tx3)', fontWeight: i === todayIndex ? 500 : 400 }}>
-            {i === todayIndex ? 'Today' : d.label.split(' ')[0]}
+      <div style={{ display: 'flex', gap: 10, paddingTop: 8 }}>
+        {days.map((d) => (
+          <span key={d.start} title={d.label} style={{ flex: 1, textAlign: 'center', fontSize: 11.5, color: 'var(--tx3)', fontVariantNumeric: 'tabular-nums' }}>
+            {new Date(d.start).getDate()}
           </span>
         ))}
       </div>
@@ -174,24 +170,17 @@ function LimitBar({ w, nowMs }: { w: PlanWindow; nowMs: number }) {
   const pct = Math.max(0, Math.min(100, Math.round(w.utilization)))
   const color = pct >= 90 ? 'var(--err)' : pct >= 70 ? 'var(--wait-tx)' : 'var(--tx)'
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 7, minWidth: 0 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 9, minWidth: 0 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-        <span style={{ fontSize: 12.5, color: 'var(--tx2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{w.label}</span>
+        <span style={{ fontSize: 13, color: 'var(--tx2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{w.label}</span>
         <span style={{ flex: 1 }} />
         <span style={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color }}>{pct}%</span>
       </div>
-      <div
-        role="progressbar"
-        aria-label={w.label}
-        aria-valuenow={pct}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        style={{ height: 6, borderRadius: 3, background: 'var(--hover)', overflow: 'hidden' }}
-      >
-        <div style={{ width: `${pct}%`, height: '100%', borderRadius: 3, background: color, opacity: color === 'var(--tx)' ? 0.85 : 1 }} />
+      <div role="progressbar" aria-label={w.label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} style={{ height: 6, borderRadius: 3, background: 'var(--hover)', overflow: 'hidden' }}>
+        <div style={{ width: `${pct}%`, height: '100%', borderRadius: 3, background: color, opacity: color === 'var(--tx)' ? 0.82 : 1 }} />
       </div>
-      <span title={w.resetsAt ? new Date(w.resetsAt).toLocaleString() : undefined} style={{ fontSize: 11.5, color: 'var(--tx3)' }}>
-        {w.resetsAt ? `${resetsIn(w.resetsAt, nowMs)} · ${new Date(w.resetsAt).toLocaleString('en-US', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
+      <span title={w.resetsAt ? new Date(w.resetsAt).toLocaleString() : undefined} style={{ fontSize: 12, color: 'var(--tx3)' }}>
+        {w.resetsAt ? resetsIn(w.resetsAt, nowMs) : ''}
       </span>
     </div>
   )
@@ -200,15 +189,20 @@ function LimitBar({ w, nowMs }: { w: PlanWindow; nowMs: number }) {
 function PlanLimits({ usage, nowMs }: { usage: Load<PlanUsage>; nowMs: number }) {
   const windows = usage.state === 'ready' ? usage.data.windows : []
   const plan = usage.state === 'ready' && usage.data.plan ? `Claude ${usage.data.plan[0]?.toUpperCase()}${usage.data.plan.slice(1)}` : undefined
+  const note = (text: string) => <span style={{ fontSize: 12.5, color: 'var(--tx3)' }}>{text}</span>
   return (
-    <div style={CARD}>
+    <div style={{ ...CARD, gap: 16, padding: '16px 18px' }}>
       <CardTitle title="Plan limits" hint={plan} />
-      {usage.state === 'loading' && <span style={{ fontSize: 12.5, color: 'var(--tx3)' }}>Loading…</span>}
-      {usage.state === 'error' && <span style={{ fontSize: 12.5, color: 'var(--tx3)' }}>Could not read plan limits: {cleanError(usage.message)}</span>}
-      {usage.state === 'ready' && windows.length === 0 && <span style={{ fontSize: 12.5, color: 'var(--tx3)' }}>No limit used yet in the current windows.</span>}
-      {windows.map((w) => (
-        <LimitBar key={w.id} w={w} nowMs={nowMs} />
-      ))}
+      {usage.state === 'loading' && note('Loading…')}
+      {usage.state === 'error' && note(`Could not read plan limits: ${cleanError(usage.message)}`)}
+      {usage.state === 'ready' && windows.length === 0 && note('No limit used yet in the current windows.')}
+      {windows.length > 0 && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px 40px' }}>
+          {windows.map((w) => (
+            <LimitBar key={w.id} w={w} nowMs={nowMs} />
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -280,11 +274,10 @@ export function OverviewPage({
   const todayStart = today?.start ?? startOfDay(nowMs)
   const activeToday = shown.filter((i) => Date.parse(i.lastAt) >= todayStart).length
   const week = days.reduce((sum, d) => sum + d.cost, 0)
-  const totals = weekTotals(shown, nowMs)
-  const delta = weekDelta(totals.current, totals.previous)
+  const showPlan = !(plan.state === 'ready' && !plan.data.available)
 
   return (
-    <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--panel)', overflow: 'auto' }}>
+    <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--panel)', overflow: 'auto', containerType: 'inline-size', containerName: 'overview' }}>
       <div className="drag" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '22px 28px 4px', flexShrink: 0 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <h1 style={{ margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: '-.01em' }}>Overview</h1>
@@ -322,17 +315,22 @@ export function OverviewPage({
       </div>
 
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 12, padding: '16px 28px 6px', alignItems: 'stretch' }}>
-        {!(plan.state === 'ready' && !plan.data.available) && <PlanLimits usage={plan} nowMs={nowMs} />}
-        <div style={CARD}>
-          <CardTitle title="Spending" hint="by last activity" />
-          <div style={{ display: 'flex', gap: 28, flexWrap: 'wrap' }}>
-            <Stat label="Today" value={usd(today?.cost ?? 0)} hint={`${activeToday} session${activeToday === 1 ? '' : 's'} active`} />
-            <Stat label="Last 7 days" value={usd(week)} hint={delta?.text} />
+      <Section title="Usage">
+        <div className="usage-grid" style={{ padding: '0 28px 8px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
+            <div className="usage-stats">
+              <StatCard label="Active today" value={String(activeToday)} hint={`session${activeToday === 1 ? '' : 's'} with activity today`} />
+              <StatCard label="Spent today" value={usd(today?.cost ?? 0)} hint="by last activity" />
+              <StatCard label="Last 7 days" value={usd(week)} hint="by last activity" />
+            </div>
+            {showPlan && <PlanLimits usage={plan} nowMs={nowMs} />}
           </div>
-          <CostChart days={days} />
+          <div style={{ ...CARD, padding: '16px 18px' }}>
+            <CardTitle title="Cost per day, last 7 days" />
+            <CostChart days={days} />
+          </div>
         </div>
-      </div>
+      </Section>
 
       <Section
         title={<SessionTabs tabs={LIST_TABS} tab={listTab} counts={{ recent: lists.recent.length, pinned: lists.pinned.length }} onTab={pickListTab} />}
@@ -340,7 +338,18 @@ export function OverviewPage({
       >
         <div role="tabpanel" style={{ borderTop: '1px solid var(--line)', marginBottom: 28 }}>
           {visible.length ? (
-            visible.map((s) => <SessionRow key={s.id} s={s} compact onOpen={() => onOpen(s.id)} onAllow={() => onAllow(s.id, s.askId)} />)
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: SESSION_COLS_COMPACT_NO_COST, columnGap: 16, padding: '8px 28px', fontSize: 11.5, color: 'var(--tx3)', borderBottom: '1px solid var(--line)' }}>
+                <span />
+                <span>Session</span>
+                <span>Repo / branch</span>
+                <span>PR</span>
+                <span style={{ textAlign: 'right' }}>Activity</span>
+              </div>
+              {visible.map((s) => (
+                <SessionRow key={s.id} s={s} compact hideCost onOpen={() => onOpen(s.id)} onAllow={() => onAllow(s.id, s.askId)} />
+              ))}
+            </>
           ) : (
             <Empty>{LIST_TABS.find((t) => t.id === listTab)?.empty}</Empty>
           )}

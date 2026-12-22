@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
-import { Icon, Kbd, PrimaryButton, SecondaryButton } from '@/components/primitives'
+import { Icon, PrimaryButton, SecondaryButton } from '@/components/primitives'
 import { Markdown } from '@/components/Markdown'
 import { CodeEditor, type CodeLanguage } from '@/components/CodeEditor'
 import { libraryApi, type LibraryApi } from '@/data/libraryApi'
@@ -434,8 +434,8 @@ function CreateDialog({
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '18px 20px 4px' }}>
           <span style={{ fontSize: 16, fontWeight: 600 }}>New {noun}</span>
           <span style={{ flex: 1 }} />
-          <button onClick={onCancel} aria-label="Close" style={{ display: 'flex' }}>
-            <Kbd style={{ padding: '2px 5px' }}>esc</Kbd>
+          <button onClick={onCancel} aria-label="Close" title="Close" className="menu-item" style={{ display: 'flex', padding: 4, borderRadius: 6, cursor: 'pointer' }}>
+            <Icon name="close" size={18} color="var(--tx3)" />
           </button>
         </div>
         <div style={{ padding: '0 20px 16px', fontSize: 12.5, color: 'var(--tx3)' }}>

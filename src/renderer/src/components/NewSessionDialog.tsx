@@ -10,7 +10,7 @@ import { useFileMentions } from './FileMentions'
 import { usePastedImages, withImageMarkers } from './PastedImages'
 import type { SessionSummary } from '@shared/types'
 import { Status } from './Status'
-import { Icon, Kbd, PrimaryButton } from './primitives'
+import { Icon, PrimaryButton } from './primitives'
 import { fileDropProps } from '@/data/dropPaths'
 
 const MONO = "'Geist Mono',monospace"
@@ -230,8 +230,8 @@ export function NewSessionDialog({
             </span>
           )}
           <span style={{ flex: 1 }} />
-          <button onClick={onClose} aria-label="Close" style={{ display: 'flex' }}>
-            <Kbd style={{ padding: '2px 5px' }}>esc</Kbd>
+          <button onClick={onClose} aria-label="Close" title="Close" className="menu-item" style={{ display: 'flex', padding: 4, borderRadius: 6, cursor: 'pointer' }}>
+            <Icon name="close" size={18} color="var(--tx3)" />
           </button>
         </div>
         <div

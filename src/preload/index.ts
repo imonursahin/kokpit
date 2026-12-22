@@ -59,7 +59,6 @@ const api = {
   },
   rebuildIndex: (): Promise<boolean> => ipcRenderer.invoke('sessions:rebuild'),
   pickFiles: (): Promise<string[]> => ipcRenderer.invoke('dialog:pickFiles'),
-  savePlan: (sessionId: string, body: string): Promise<number> => ipcRenderer.invoke('plan:save', sessionId, body),
   listSessions: (): Promise<SessionIndexItem[]> => ipcRenderer.invoke('sessions:list'),
   sessionDetail: (id: string, maxTurns?: number): Promise<SessionDetailData> => ipcRenderer.invoke('sessions:detail', id, maxTurns),
   subagentDetail: (id: string, agentId: string): Promise<SubagentDetail> => ipcRenderer.invoke('sessions:subagent', id, agentId),
@@ -117,6 +116,8 @@ const api = {
   },
   revertFile: (sessionId: string, path: string): Promise<'restored' | 'trashed'> => ipcRenderer.invoke('changes:revert', sessionId, path),
   workingTreeDiff: (cwd: string): Promise<DetailFile[]> => ipcRenderer.invoke('changes:diff', cwd),
+  fullFileDiff: (root: string, path: string, source: 'git' | 'worktree'): Promise<{ lines: DetailFile['lines']; truncated: boolean }> => ipcRenderer.invoke('changes:fullFile', root, path, source),
+  openInEditor: (root: string, path: string, line: number): Promise<void> => ipcRenderer.invoke('changes:openInEditor', root, path, line),
   search: (query: string): Promise<SearchResponse> => ipcRenderer.invoke('search:query', query),
   mentionFiles: (cwd: string, query: string): Promise<string[]> => ipcRenderer.invoke('files:mention', cwd, query),
   runShell: (cwd: string, command: string): Promise<{ command: string; code: number | null; output: string; truncated: boolean }> =>

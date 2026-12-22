@@ -18,6 +18,10 @@ import type { SessionTag } from '@shared/settings'
 import { StepRow, SubagentOpen, type Step } from '@/components/StepRow'
 import { useSlashCommands } from '@/components/SlashCommands'
 import { Banner } from '@/components/Banner'
+import { QuickReplies } from '@/components/QuickReplies'
+import { useDismiss } from '@/data/useDismiss'
+import { editorLine, indexOfKey, lineKey } from '@/data/diffKeys'
+import { modelFamily } from '@/data/modelSort'
 import { isLimitText, limitBanner } from '@/data/banners'
 import { useFileMentions } from '@/components/FileMentions'
 import { usePastedImages, withImageMarkers } from '@/components/PastedImages'
@@ -32,13 +36,11 @@ import {
   DIFF_FILES,
   DIFF_LINES,
   MODELS,
-  PLAN,
   SESSION_DETAIL,
   THINKING,
   type DetailMode,
   type DetailView,
   type DiffLine,
-  type Plan,
   type Rich, type TurnPart,
   type RightTab,
   type SessionHeader,
@@ -61,10 +63,8 @@ const PRE: CSSProperties = {
 }
 
 const TABS: { id: RightTab; label: string; key: string; code: string }[] = [
-  { id: 'changes', label: 'Changes', key: '⌥1', code: 'Digit1' },
-  { id: 'plan', label: 'Plan', key: '⌥2', code: 'Digit2' },
-  { id: 'terminal', label: 'Terminal', key: '⌥3', code: 'Digit3' },
-  { id: 'activity', label: 'Activity', key: '⌥4', code: 'Digit4' }
+  { id: 'terminal', label: 'Terminal', key: '⌥1', code: 'Digit1' },
+  { id: 'activity', label: 'Activity', key: '⌥2', code: 'Digit2' }
 ]
 
 const LINE_BG = { '+': 'var(--add-bg)', '-': 'var(--del-bg)', '@': 'var(--hover)', ' ': 'transparent' } as const
@@ -91,21 +91,6 @@ function RichText({ parts, code }: { parts: Rich; code?: CSSProperties }) {
   )
 }
 
-function richToMarkdown(parts: Rich) {
-  return parts.map((p) => (typeof p === 'string' ? p : `\`${p.code}\``)).join('')
-}
-
-function planToMarkdown(p: Plan) {
-  const out = [`# ${p.title}`, '', ...(p.subtitle ? [`_${p.subtitle}_`, ''] : [])]
-  for (const b of p.blocks) {
-    if (b.kind === 'h2') out.push(`## ${b.text}`, '')
-    else if (b.kind === 'p') out.push(richToMarkdown(b.text), '')
-    else out.push(...b.items.map((it, i) => `${b.kind === 'ol' ? `${i + 1}.` : '-'} ${richToMarkdown(it)}`), '')
-  }
-  if (p.question) out.push(`> **Open question** ${p.question}`, '')
-  return out.join('\n')
-}
-
 function IconButton({ icon, label, onClick, size = 18 }: { icon: string; label: string; onClick?: () => void; size?: number }) {
   return (
     <Tip label={label} side="bottom">
@@ -116,39 +101,84 @@ function IconButton({ icon, label, onClick, size = 18 }: { icon: string; label: 
   )
 }
 
-function SessionMenu({ onDelete }: { onDelete: () => void }) {
+const HEADER_BUTTON: CSSProperties = { width: 28, height: 28, borderRadius: 7, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }
+
+function HeaderButton({ icon, label, color = 'var(--tx3)', onClick }: { icon: string; label: string; color?: string; onClick?: () => void }) {
+  return (
+    <Tip label={label} side="bottom">
+      <button aria-label={label} onClick={onClick} className="menu-item" style={HEADER_BUTTON}>
+        <Icon name={icon} size={18} color={color} />
+      </button>
+    </Tip>
+  )
+}
+
+type HeaderAction = { blocked: string | null; busy: boolean; onClick: () => void }
+
+function SessionMenu({ onDelete, restart, phone }: { onDelete?: () => void; restart?: HeaderAction; phone?: { active: boolean; onClick: () => void } }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    window.addEventListener('mousedown', close)
-    window.addEventListener('keydown', esc)
-    return () => {
-      window.removeEventListener('mousedown', close)
-      window.removeEventListener('keydown', esc)
-    }
-  }, [open])
+  useDismiss(open, ref, () => setOpen(false))
+  const item: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: 30, padding: '5px 8px', borderRadius: 6, fontSize: 12.5, textAlign: 'left' }
+  const restartOff = !!restart && (!!restart.blocked || restart.busy)
   return (
     <div ref={ref} style={{ position: 'relative', display: 'flex' }}>
-      <IconButton icon="more_horiz" label="More" onClick={() => setOpen((v) => !v)} />
+      <button aria-label={phone?.active ? 'More, Remote Control is on' : 'More'} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="menu-item" style={{ ...HEADER_BUTTON, position: 'relative', background: open ? 'var(--hover)' : undefined }}>
+        <Icon name="more_horiz" size={18} color="var(--tx3)" />
+        {phone?.active && <span style={{ position: 'absolute', top: 4, right: 4, width: 6, height: 6, borderRadius: '50%', background: 'var(--ok)' }} />}
+      </button>
       {open && (
-        <div role="menu" style={{ position: 'absolute', top: 28, right: 0, minWidth: 180, background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 9, boxShadow: 'var(--pop)', padding: 4, zIndex: 30 }}>
-          <button
-            role="menuitem"
-            className="menu-item"
-            onClick={() => {
-              setOpen(false)
-              onDelete()
-            }}
-            style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', height: 30, padding: '0 8px', borderRadius: 6, fontSize: 12.5, color: 'var(--err)', textAlign: 'left' }}
-          >
-            <Icon name="delete" size={16} color="var(--err)" />
-            Delete session…
-          </button>
+        <div role="menu" style={{ position: 'absolute', top: 32, right: 0, minWidth: 220, background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 9, boxShadow: 'var(--pop)', padding: 4, zIndex: 30 }}>
+          {phone && (
+            <button
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                setOpen(false)
+                phone.onClick()
+              }}
+              style={{ ...item, alignItems: 'flex-start' }}
+            >
+              <Icon name={phone.active ? 'mobile_friendly' : 'smartphone'} size={16} color={phone.active ? 'var(--ok)' : 'var(--tx2)'} style={{ marginTop: 1 }} />
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {phone.active ? 'Remote Control is on' : 'Continue on phone'}
+                <span style={{ fontSize: 11.5, color: 'var(--tx3)', lineHeight: 1.35 }}>{phone.active ? 'This session is open on your phone.' : 'Opens this session on your phone with Remote Control.'}</span>
+              </span>
+            </button>
+          )}
+          {restart && (
+            <button
+              role="menuitem"
+              className={restartOff ? undefined : 'menu-item'}
+              disabled={restartOff}
+              onClick={() => {
+                setOpen(false)
+                restart.onClick()
+              }}
+              style={{ ...item, alignItems: 'flex-start', opacity: restartOff ? 0.5 : 1, cursor: restartOff ? 'default' : 'pointer' }}
+            >
+              <Icon name="restart_alt" size={16} color="var(--tx2)" style={{ marginTop: 1, ...(restart.busy ? { animation: 'dcspin .9s linear infinite' } : {}) }} />
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {restart.busy ? 'Restarting…' : 'Restart session'}
+                <span style={{ fontSize: 11.5, color: 'var(--tx3)', lineHeight: 1.35 }}>{restart.blocked ?? 'Reloads settings, MCP servers and CLAUDE.md. Keeps the conversation.'}</span>
+              </span>
+            </button>
+          )}
+          {restart && onDelete && <div style={{ height: 1, background: 'var(--line-soft)', margin: '4px 2px' }} />}
+          {onDelete && (
+            <button
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                setOpen(false)
+                onDelete()
+              }}
+              style={{ ...item, color: 'var(--err)' }}
+            >
+              <Icon name="delete" size={16} color="var(--err)" />
+              Delete session…
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -259,103 +289,76 @@ function ExternalLink({ label, onClick }: { label: string; onClick: () => void }
   )
 }
 
-function ComposerChip({
-  icon,
-  prefix,
-  value,
-  options,
-  onChange
-}: {
-  icon?: string
-  prefix?: string
-  value: string
-  options: string[]
-  onChange: (v: string) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
+type Choice = { label?: string; value: string; options: string[]; onChange: (v: string) => void; groupOf?: (option: string) => string }
 
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.preventDefault()
-      setOpen(false)
-    }
-    window.addEventListener('mousedown', close)
-    window.addEventListener('keydown', onKey, true)
-    return () => {
-      window.removeEventListener('mousedown', close)
-      window.removeEventListener('keydown', onKey, true)
-    }
-  }, [open])
-
+function ChoiceGroup({ title, choice, open, onToggle }: { title: string; choice: Choice; open: boolean; onToggle: () => void }) {
   return (
-    <div ref={ref} style={{ position: 'relative' }}>
+    <div style={{ display: 'flex', flexDirection: 'column' }}>
       <button
-        onClick={() => setOpen((v) => !v)}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: icon ? 5 : 4,
-          height: 28,
-          padding: icon ? '0 6px 0 8px' : '0 6px 0 9px',
-          borderRadius: 7,
-          border: '1px solid var(--line)',
-          fontSize: 12.5,
-          color: 'var(--tx)',
-          whiteSpace: 'nowrap'
-        }}
+        onClick={onToggle}
+        aria-expanded={open}
+        className="menu-item"
+        style={{ display: 'flex', alignItems: 'center', gap: 8, height: 32, padding: '0 8px', borderRadius: 6, textAlign: 'left', cursor: 'pointer' }}
       >
-        {icon && <Icon name={icon} size={15} color="var(--tx3)" />}
-        {prefix}
-        {value}
-        <Icon name="expand_more" size={16} color="var(--tx3)" />
+        <Icon name={open ? 'expand_more' : 'chevron_right'} size={16} color="var(--tx3)" />
+        <span style={{ fontSize: 12.5, fontWeight: 500 }}>{title}</span>
+        <span style={{ flex: 1 }} />
+        <span style={{ fontSize: 12, color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 120 }}>{choice.value}</span>
       </button>
-      {open && (
-        <div
-          role="menu"
-          style={{
-            position: 'absolute',
-            bottom: 34,
-            left: 0,
-            minWidth: 160,
-            background: 'var(--panel)',
-            borderRadius: 9,
-            boxShadow: 'var(--pop)',
-            border: '1px solid var(--line)',
-            padding: 4,
-            zIndex: 20
-          }}
-        >
-          {options.map((o) => (
+      {open &&
+        choice.options.map((o, i) => {
+          const on = o === choice.value
+          const split = !!choice.groupOf && i > 0 && choice.groupOf(o) !== choice.groupOf(choice.options[i - 1] ?? '')
+          return (
+            <Fragment key={o}>
+            {split && <span aria-hidden style={{ height: 1, background: 'var(--line-soft)', margin: '4px 8px 4px 26px' }} />}
             <button
-              key={o}
+              role="menuitemradio"
+              aria-checked={on}
               className="menu-item"
               onClick={() => {
-                onChange(o)
-                setOpen(false)
+                choice.onChange(o)
+                onToggle()
               }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                width: '100%',
-                height: 28,
-                padding: '0 8px',
-                borderRadius: 6,
-                fontSize: 12.5,
-                textAlign: 'left',
-                color: 'var(--tx)'
-              }}
+              style={{ display: 'flex', alignItems: 'center', gap: 8, height: 28, padding: '0 8px 0 26px', borderRadius: 6, fontSize: 12.5, textAlign: 'left', cursor: 'pointer', fontWeight: on ? 500 : 400 }}
             >
-              <span style={{ flex: 1 }}>{o}</span>
-              {o === value && <Icon name="check" size={15} color="var(--tx2)" />}
+              <span style={{ width: 16, display: 'flex' }}>{on && <Icon name="check" size={15} />}</span>
+              {o}
             </button>
-          ))}
+            </Fragment>
+          )
+        })}
+    </div>
+  )
+}
+
+function ComposerSettings({ model, effort, mode }: { model: Choice; effort: Choice; mode?: Choice }) {
+  const [open, setOpen] = useState(false)
+  const [group, setGroup] = useState<string | null>(null)
+  const ref = useRef<HTMLDivElement>(null)
+  useDismiss(open, ref, () => setOpen(false))
+  const summary = [model.value, effort.value.toLowerCase(), mode?.value].filter(Boolean).join(' · ')
+  return (
+    <div ref={ref} style={{ position: 'relative', display: 'flex', minWidth: 0 }}>
+      <button
+        onClick={() => {
+          setOpen((v) => !v)
+          setGroup(null)
+        }}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={`Model: ${model.value} · ${effort.label}: ${effort.value}${mode ? ` · Mode: ${mode.value}` : ''}`}
+        style={{ display: 'flex', alignItems: 'center', gap: 6, height: 28, maxWidth: 260, padding: '0 8px 0 10px', border: '1px solid var(--line)', borderRadius: 8, fontSize: 12, color: 'var(--tx2)', background: open ? 'var(--hover)' : 'var(--panel)', cursor: 'pointer' }}
+      >
+        <Icon name="tune" size={15} color="var(--tx3)" />
+        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{summary}</span>
+        <Icon name="expand_less" size={16} color="var(--tx3)" />
+      </button>
+      {open && (
+        <div role="menu" style={{ position: 'absolute', right: 0, bottom: 'calc(100% + 8px)', width: 250, maxHeight: 460, overflow: 'auto', zIndex: 40, padding: 6, display: 'flex', flexDirection: 'column', gap: 2, background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 10, boxShadow: 'var(--pop)' }}>
+          <ChoiceGroup title="Model" choice={model} open={group === 'model'} onToggle={() => setGroup((g) => (g === 'model' ? null : 'model'))} />
+          <ChoiceGroup title={effort.label ?? 'Effort'} choice={effort} open={group === 'effort'} onToggle={() => setGroup((g) => (g === 'effort' ? null : 'effort'))} />
+          {mode && <ChoiceGroup title="Mode" choice={mode} open={group === 'mode'} onToggle={() => setGroup((g) => (g === 'mode' ? null : 'mode'))} />}
         </div>
       )}
     </div>
@@ -374,7 +377,7 @@ function EditableTitle({ title, onRename }: { title: string; onRename?: (t: stri
   }
   if (!editing || !onRename)
     return (
-      <span className="no-drag title-edit-wrap" style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+      <span className="no-drag title-edit-wrap" style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 80 }}>
         <span
           style={{ ...style, cursor: onRename ? 'text' : undefined }}
           title={onRename ? 'Double-click to rename' : undefined}
@@ -428,7 +431,7 @@ function Header({
   linkPlaceholders,
   panelOpen,
   onBack,
-  onOpenPanel,
+  onTogglePanel,
   onRename,
   onDelete,
   tags,
@@ -436,13 +439,15 @@ function Header({
   onTags,
   phone,
   onPhone,
-  restart
+  restart,
+  compact,
+  diff
 }: {
   h: SessionHeader
   linkPlaceholders: boolean
   panelOpen: boolean
   onBack: () => void
-  onOpenPanel: () => void
+  onTogglePanel: () => void
   onRename?: (t: string) => Promise<void>
   onDelete?: () => void
   tags?: SessionTag[]
@@ -451,6 +456,8 @@ function Header({
   phone?: RemoteSession
   onPhone?: () => void
   restart?: { blocked: string | null; busy: boolean; onClick: () => void }
+  compact?: { blocked: string | null; busy: boolean; onClick: () => void }
+  diff?: { count: number; add: number; del: number; onClick: () => void }
 }) {
   const chip: CSSProperties = {
     display: 'flex',
@@ -472,12 +479,14 @@ function Header({
         background: 'var(--panel)',
         display: 'flex',
         flexDirection: 'column',
-        gap: 8
+        gap: 8,
+        containerType: 'inline-size',
+        containerName: 'session-header'
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
         <IconButton icon="arrow_back" label="Back to sessions" onClick={onBack} />
-        <button onClick={onBack} style={{ fontSize: 12.5, color: 'var(--tx3)' }}>
+        <button onClick={onBack} style={{ fontSize: 13, fontWeight: 600, color: 'var(--tx)' }}>
           Sessions
         </button>
         <span style={{ color: 'var(--tx3)' }}>/</span>
@@ -485,38 +494,39 @@ function Header({
         <Status status={h.status} label />
         {onTags && <TagPicker tags={tags ?? []} tagIds={tagIds ?? []} onTags={onTags} />}
         <span style={{ flex: 1 }} />
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 14, height: 28, padding: '0 12px', borderRadius: 8, background: 'var(--hover)' }}>
-          {h.context && <ContextMeter used={h.context.used} window={h.context.window} />}
+        <span style={{ display: 'inline-flex', alignItems: 'center', height: 28, padding: '0 10px', borderRadius: 7, background: 'var(--hover)', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}>
+          {h.context && <ContextMeter used={h.context.used} window={h.context.window} compact={compact} />}
           {h.elapsed && (
-            <span title="Time from the first message to the last one" style={{ fontSize: 12, color: 'var(--tx3)', whiteSpace: 'nowrap', cursor: 'default' }}>
+            <span className="hdr-elapsed" title="Time from the first message to the last one" style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--tx3)', cursor: 'default' }}>
+              {h.context && <HeaderDivider />}
               {h.elapsed}
             </span>
           )}
-          <span title="Cost of this session so far" style={{ font: `12.5px/1 ${MONO}`, color: 'var(--tx2)', cursor: 'default' }}>
-            {h.cost}
-          </span>
+          {h.cost && (
+            <span className="hdr-cost" title="Cost of this session so far" style={{ display: 'inline-flex', alignItems: 'center', font: `12px/1 ${MONO}`, color: 'var(--tx2)', cursor: 'default' }}>
+              {(h.context || h.elapsed) && <HeaderDivider />}
+              {h.cost}
+            </span>
+          )}
         </span>
-        {restart && (
-          <Tip label={restart.blocked ?? (restart.busy ? 'Restarting…' : 'Restart session: reloads settings, MCP servers and CLAUDE.md, keeps the conversation')} side="bottom">
+        {diff && diff.count > 0 && (
+          <Tip label={`Show diff · ${diff.count} file${diff.count === 1 ? '' : 's'} changed`} side="bottom">
             <button
-              aria-label="Restart session"
-              disabled={!!restart.blocked || restart.busy}
-              onClick={restart.onClick}
-              style={{ display: 'flex', alignItems: 'center', opacity: restart.blocked ? 0.4 : 1, cursor: restart.blocked || restart.busy ? 'default' : 'pointer' }}
+              aria-label="Show diff"
+              onClick={diff.onClick}
+              className="diff-button"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 7, height: 28, padding: '0 10px', borderRadius: 7, background: 'var(--hover)', cursor: 'pointer', flexShrink: 0 }}
             >
-              <Icon name="restart_alt" size={18} color="var(--tx3)" style={restart.busy ? { animation: 'dcspin .9s linear infinite' } : undefined} />
+              <Icon name="difference" size={16} color="var(--tx2)" />
+              <span style={{ font: `12px/1 ${MONO}`, color: 'var(--ok)' }}>+{diff.add}</span>
+              <span style={{ font: `12px/1 ${MONO}`, color: 'var(--err)' }}>−{diff.del}</span>
             </button>
           </Tip>
         )}
-        {onPhone && (
-          <Tip label={phone ? 'Remote Control active · on your phone' : 'Continue on phone with Remote Control'} side="bottom">
-            <button aria-label={phone ? 'Remote Control active' : 'Continue on phone'} onClick={onPhone} style={{ display: 'flex', alignItems: 'center' }}>
-              <Icon name={phone ? 'mobile_friendly' : 'smartphone'} size={18} color={phone ? 'var(--ok)' : 'var(--tx3)'} />
-            </button>
-          </Tip>
-        )}
-        {!panelOpen && <IconButton icon="right_panel_open" label="Show panel" onClick={onOpenPanel} />}
-        {onDelete && <SessionMenu onDelete={onDelete} />}
+        <span style={{ display: 'flex', alignItems: 'center', gap: 2, paddingLeft: 6, marginLeft: 2, borderLeft: '1px solid var(--line)', flexShrink: 0 }}>
+            <HeaderButton icon={panelOpen ? 'right_panel_close' : 'right_panel_open'} label={panelOpen ? 'Hide panel' : 'Show panel'} color={panelOpen ? 'var(--tx)' : 'var(--tx3)'} onClick={onTogglePanel} />
+            {(onDelete || restart || onPhone) && <SessionMenu onDelete={onDelete} restart={restart} phone={onPhone ? { active: !!phone, onClick: onPhone } : undefined} />}
+        </span>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--tx2)', paddingLeft: 28 }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontFamily: MONO }}>
@@ -566,22 +576,34 @@ function Header({
 const richToText = (r: Rich) => r.map((p) => (typeof p === 'string' ? p : `\`${p.code}\``)).join('')
 const sameMessage = (a: string, b: string) => a.trim().slice(0, 200) === b.trim().slice(0, 200)
 
+function HeaderDivider() {
+  return <span aria-hidden style={{ width: 1, height: 12, background: 'var(--line)', margin: '0 10px', flexShrink: 0 }} />
+}
+
 const tokens = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0)}M` : `${Math.round(n / 1000)}k`)
 
-function ContextMeter({ used, window }: { used: number; window: number }) {
+function ContextMeter({ used, window, compact }: { used: number; window: number; compact?: { blocked: string | null; busy: boolean; onClick: () => void } }) {
   const pct = Math.min(100, Math.round((used / window) * 100))
   const color = pct >= 90 ? 'var(--err)' : pct >= 80 ? 'var(--wait-tx)' : 'var(--tx2)'
   const tip = `Context: about ${tokens(used)} of ${tokens(window)} tokens. Claude compacts on its own when it fills up; send /compact to free space now.`
   return (
-    <span
-      title={tip}
-      aria-label={tip}
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12, color, whiteSpace: 'nowrap', cursor: 'default' }}
-    >
-      <span style={{ width: 54, height: 5, borderRadius: 3, background: 'var(--hover)', overflow: 'hidden', display: 'inline-block' }}>
-        <span style={{ display: 'block', width: `${pct}%`, height: '100%', borderRadius: 3, background: pct >= 80 ? color : 'var(--tx3)' }} />
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
+      <span title={tip} aria-label={tip} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12, color, cursor: 'default' }}>
+        <span style={{ width: 40, height: 4, borderRadius: 2, background: 'var(--line)', overflow: 'hidden', display: 'inline-block' }}>
+          <span style={{ display: 'block', width: `${pct}%`, height: '100%', borderRadius: 2, background: pct >= 80 ? color : 'var(--tx2)' }} />
+        </span>
+        <span className="hdr-ctx-label">Context</span> {pct}%
       </span>
-      Context {pct}%{pct >= 80 ? ' · /compact' : ''}
+      {compact && pct >= 80 && (
+        <button
+          onClick={compact.onClick}
+          disabled={!!compact.blocked || compact.busy}
+          title={compact.blocked ?? 'Summarize the conversation to free context space (/compact)'}
+          style={{ height: 20, padding: '0 8px', borderRadius: 5, border: `1px solid ${color}`, fontSize: 11.5, fontWeight: 500, color, opacity: compact.blocked || compact.busy ? 0.5 : 1, cursor: compact.blocked || compact.busy ? 'default' : 'pointer' }}
+        >
+          {compact.busy ? 'Compacting…' : 'Compact now'}
+        </button>
+      )}
     </span>
   )
 }
@@ -846,7 +868,7 @@ function emptyShellNote(command: string): string {
   return target ? `No output here. The command writes its output to ${target}` : 'No output yet.'
 }
 
-function CommandModal({ icon, title, sub, onClose, children }: { icon: string; title: string; sub?: string; onClose: () => void; children: ReactNode }) {
+function CommandModal({ icon, title, sub, onClose, children, wide, fill }: { icon: string; title: string; sub?: string; onClose: () => void; children: ReactNode; wide?: boolean; fill?: boolean }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
@@ -865,7 +887,7 @@ function CommandModal({ icon, title, sub, onClose, children }: { icon: string; t
         role="dialog"
         aria-modal
         aria-label={title}
-        style={{ width: 860, maxWidth: '100%', maxHeight: '80vh', display: 'flex', flexDirection: 'column', background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 14, boxShadow: 'var(--pop)', overflow: 'hidden' }}
+        style={{ width: wide ? 1240 : 860, maxWidth: '100%', maxHeight: wide ? '90vh' : '80vh', height: wide ? '90vh' : undefined, display: 'flex', flexDirection: 'column', background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 14, boxShadow: 'var(--pop)', overflow: 'hidden' }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 18px', borderBottom: '1px solid var(--line)' }}>
           <Icon name={icon} size={20} color="var(--tx2)" />
@@ -877,7 +899,7 @@ function CommandModal({ icon, title, sub, onClose, children }: { icon: string; t
             <Icon name="close" size={18} color="var(--tx2)" />
           </button>
         </div>
-        <div className="selectable" style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+        <div className="selectable" style={{ flex: 1, minHeight: 0, overflow: fill ? 'hidden' : 'auto', display: fill ? 'flex' : undefined, flexDirection: fill ? 'column' : undefined }}>
           {children}
         </div>
       </div>
@@ -1160,6 +1182,18 @@ function PanelResizer({ width, onWidth }: { width: number; onWidth: (w: number) 
   )
 }
 
+const CONTEXT_LINES = 3
+
+export function diffContext(lines: DiffLine[], index: number): string {
+  const from = Math.max(0, index - CONTEXT_LINES)
+  const to = Math.min(lines.length, index + CONTEXT_LINES + 1)
+  return lines
+    .slice(from, to)
+    .filter((l) => l.sign !== '@')
+    .map((l) => `${l.sign}${l.t}`)
+    .join('\n')
+}
+
 export function reviewMessage(selected: string[], notes: Record<string, Record<string, string>>, diff: Record<string, DiffLine[]>): string {
   const comments: string[] = []
   const quiet: string[] = []
@@ -1170,9 +1204,12 @@ export function reviewMessage(selected: string[], notes: Record<string, Record<s
     for (const [key, t] of m) {
       if (key === 'file') comments.push(`- ${path}: ${t}`)
       else {
-        const l = lines[Number(key.slice(1))]
-        const at = l ? ` line ${l.n || l.o}${l.t.trim() ? ` (\`${l.t.trim().slice(0, 80)}\`)` : ''}` : ''
-        comments.push(`- ${path}${at}: ${t}`)
+        const index = indexOfKey(lines, key)
+        const l = lines[index]
+        const at = l ? ` line ${l.n || l.o}` : ''
+        const code = l ? diffContext(lines, index) : ''
+        const block = code ? `\n  \`\`\`diff\n${code.split('\n').map((x) => `  ${x}`).join('\n')}\n  \`\`\`` : ''
+        comments.push(`- ${path}${at}: ${t}${block}`)
       }
     }
   }
@@ -1565,14 +1602,27 @@ function CommentEditor({
   )
 }
 
-function DiffRow({ l, segs, onLineClick, editor }: { l: DiffLine; segs?: Segment[] | null; onLineClick?: () => void; editor?: ReactNode }) {
+function DiffRow({ l, segs, onLineClick, onOpen, editor }: { l: DiffLine; segs?: Segment[] | null; onLineClick?: () => void; onOpen?: () => void; editor?: ReactNode }) {
   return (
     <>
       <div
         className="selectable"
+        data-change={l.sign === '+' || l.sign === '-' ? '1' : undefined}
+        title={onOpen ? '⌘-click to open this line in VS Code' : undefined}
+        onClickCapture={
+          onOpen
+            ? (e) => {
+                if (!e.metaKey) return
+                e.preventDefault()
+                e.stopPropagation()
+                onOpen()
+              }
+            : undefined
+        }
         style={{
           display: 'grid',
-          gridTemplateColumns: '38px 38px 18px 1fr',
+          gridTemplateColumns: '38px 38px 18px minmax(0, 1fr)',
+          alignItems: 'start',
           paddingRight: 16,
           font: `12px/20px ${MONO}`,
           background: LINE_BG[l.sign],
@@ -1595,7 +1645,7 @@ function DiffRow({ l, segs, onLineClick, editor }: { l: DiffLine; segs?: Segment
           {l.n}
         </span>
         <span style={{ color: SIGN_FG[l.sign], textAlign: 'center' }}>{l.sign}</span>
-        <span style={{ whiteSpace: 'pre' }}>{segs ? segs.map((s, i) => (s.cls ? <span key={i} className={s.cls}>{s.text}</span> : s.text)) : l.t}</span>
+        <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{segs ? segs.map((s, i) => (s.cls ? <span key={i} className={s.cls}>{s.text}</span> : s.text)) : l.t}</span>
       </div>
       {l.comment && (
         <div
@@ -1632,6 +1682,25 @@ function DiffRow({ l, segs, onLineClick, editor }: { l: DiffLine; segs?: Segment
   )
 }
 
+function ActiveFileHeader({ onOpen, children }: { onOpen?: (index?: number) => void; children: ReactNode }) {
+  return (
+    <div style={{ flexShrink: 0, display: 'flex', alignItems: 'stretch', background: 'var(--bg)' }}>
+      <div style={{ flex: 1, minWidth: 0 }}>{children}</div>
+      {onOpen && (
+        <button
+          onClick={() => onOpen()}
+          title="Open this file in VS Code at the first change. ⌘-click a line to open it there."
+          className="menu-item"
+          style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 14px', fontSize: 12, color: 'var(--tx2)', whiteSpace: 'nowrap', flexShrink: 0, borderBottom: '1px solid var(--line-soft)' }}
+        >
+          <Icon name="open_in_new" size={15} />
+          Open in VS Code
+        </button>
+      )}
+    </div>
+  )
+}
+
 function ChangesPanel({
   files,
   lines,
@@ -1649,7 +1718,9 @@ function ChangesPanel({
   onLineClick,
   lineEditor,
   fileEditor,
-  message
+  message,
+  fullFile,
+  onOpenInEditor
 }: {
   files: DiffFile[]
   lines: DiffLine[]
@@ -1668,7 +1739,10 @@ function ChangesPanel({
   lineEditor?: (index: number) => ReactNode
   fileEditor?: ReactNode
   message?: { tone: 'ok' | 'err'; text: string } | null
+  fullFile?: { available: boolean; on: boolean; status: string; onToggle: () => void }
+  onOpenInEditor?: (index?: number) => void
 }) {
+  const diffScroll = useRef<HTMLDivElement>(null)
   const included = files.filter((f) => f.included)
   const add = included.reduce((n, f) => n + f.add, 0)
   const del = included.reduce((n, f) => n + f.del, 0)
@@ -1679,6 +1753,11 @@ function ChangesPanel({
   const hiddenTests = testsOn ? 0 : tests.length
   const active = visible.find((f) => f.active)
   const segs = useMemo(() => diffSegments(active?.path ?? '', lines), [active?.path, lines])
+  const firstChange = fullFile?.on ? lines.findIndex((l) => l.sign === '+' || l.sign === '-') : -1
+  useEffect(() => {
+    if (firstChange < 0) return
+    diffScroll.current?.querySelector('[data-change]')?.scrollIntoView({ block: 'center' })
+  }, [firstChange, active?.path, lines.length])
 
   return (
     <>
@@ -1710,6 +1789,24 @@ function ChangesPanel({
         <span style={{ font: `12px ${MONO}`, color: 'var(--ok)' }}>+{add}</span>
         <span style={{ font: `12px ${MONO}`, color: 'var(--err)' }}>−{del}</span>
         <span style={{ flex: 1 }} />
+        {fullFile && (
+          <button
+            role="switch"
+            aria-checked={fullFile.on}
+            disabled={!fullFile.available}
+            onClick={fullFile.onToggle}
+            title={fullFile.available ? 'Show the whole file with the changes highlighted, like in VS Code' : 'The whole file is not available for edits Kokpit only knows from the conversation'}
+            style={{ display: 'flex', alignItems: 'center', gap: 8, marginRight: 14, color: 'var(--tx2)', opacity: fullFile.available ? 1 : 0.45, cursor: fullFile.available ? 'pointer' : 'default' }}
+          >
+            Full file
+            {fullFile.status === 'loading' && <Spinner size={11} />}
+            {fullFile.status === 'truncated' && <span style={{ color: 'var(--tx3)' }}>first 6000 lines</span>}
+            {fullFile.status !== 'loading' && fullFile.status !== 'idle' && fullFile.status !== 'truncated' && <span style={{ color: 'var(--err)' }}>{fullFile.status}</span>}
+            <span style={{ width: 28, height: 16, borderRadius: 8, background: fullFile.on ? 'var(--pri)' : 'var(--line)', position: 'relative', display: 'inline-block' }}>
+              <span style={{ position: 'absolute', left: fullFile.on ? 14 : 2, top: 2, width: 12, height: 12, borderRadius: '50%', background: 'var(--panel)', boxShadow: '0 1px 2px rgba(0,0,0,.2)', transition: 'left .12s' }} />
+            </span>
+          </button>
+        )}
         <button
           role="switch"
           aria-checked={testsOn}
@@ -1744,46 +1841,43 @@ function ChangesPanel({
           <span style={SMALL_KEY}>⌘T</span>
         </button>
       </div>
-      <div style={{ flexShrink: 0, maxHeight: active ? '38%' : 'none', flexGrow: active ? 0 : 1, minHeight: 0, overflow: 'auto', borderBottom: '1px solid var(--line)' }}>
-        {visible.map((f) =>
-          onSelectFile ? (
-            <div key={f.path} role="button" onClick={() => onSelectFile(f.path)}>
-              <DiffFileHeader f={f} onToggleInclude={() => onToggleFile(f.path)} />
-            </div>
-          ) : (
-            <DiffFileHeader key={f.path} f={f} onToggleInclude={() => onToggleFile(f.path)} />
-          )
-        )}
-      </div>
-      {active && (
-        <div style={{ flexShrink: 0 }}>
-          <DiffFileHeader
-            f={active}
-            expanded
-            collapsed={collapsed}
-            onToggleInclude={() => onToggleFile(active.path)}
-            onToggleCollapse={onToggleCollapse}
-          />
+        <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+          <div style={{ width: 300, flexShrink: 0, overflow: 'auto', borderRight: '1px solid var(--line)' }}>
+            {visible.map((f) => (
+              <div key={f.path} role="button" onClick={() => onSelectFile?.(f.path)} style={{ cursor: onSelectFile ? 'pointer' : undefined }}>
+                <DiffFileHeader f={f} onToggleInclude={() => onToggleFile(f.path)} />
+              </div>
+            ))}
+          </div>
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+            {active ? (
+              <>
+                <ActiveFileHeader onOpen={onOpenInEditor}>
+                  <DiffFileHeader f={active} expanded collapsed={collapsed} onToggleInclude={() => onToggleFile(active.path)} onToggleCollapse={onToggleCollapse} />
+                </ActiveFileHeader>
+                <div ref={diffScroll} style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+                  {fileEditor}
+                  {!collapsed && (
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                      {lines.map((l, i) => (
+                        <DiffRow
+                          key={i}
+                          l={l}
+                          segs={segs[i]}
+                          onLineClick={onLineClick && l.sign !== '@' ? () => onLineClick(i) : undefined}
+                          onOpen={onOpenInEditor && l.sign !== '@' ? () => onOpenInEditor(i) : undefined}
+                          editor={lineEditor?.(i)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div style={{ padding: '24px', fontSize: 13, color: 'var(--tx3)' }}>Pick a file on the left to see its diff.</div>
+            )}
+          </div>
         </div>
-      )}
-      {active && (
-        <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-          {fileEditor}
-          {!collapsed && (
-            <div style={{ width: 'max-content', minWidth: '100%', display: 'flex', flexDirection: 'column' }}>
-              {lines.map((l, i) => (
-                <DiffRow
-                  key={i}
-                  l={l}
-                  segs={segs[i]}
-                  onLineClick={onLineClick && l.sign !== '@' ? () => onLineClick(i) : undefined}
-                  editor={lineEditor?.(i)}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
       <PanelFooter>
         <PanelButton icon="undo" hint="⌘Z" onClick={onRevert ?? (() => console.log('revert'))}>
           {revertLabel}
@@ -1813,179 +1907,7 @@ function ChangesPanel({
           </span>
         )}
         <PanelButton primary hint="⌘↵" onClick={onContinue}>
-          Continue with {included.length} files
-        </PanelButton>
-      </PanelFooter>
-    </>
-  )
-}
-
-function PlanPanel({
-  plan,
-  view,
-  text,
-  onView,
-  onText,
-  onApprove,
-  onSave,
-  message
-}: {
-  plan: Plan
-  view: 'edit' | 'preview'
-  text: string
-  onView: (v: 'edit' | 'preview') => void
-  onText: (t: string) => void
-  onApprove: () => void
-  onSave?: () => void
-  message?: { tone: 'ok' | 'err'; text: string } | null
-}) {
-  const listCode: CSSProperties = { color: 'var(--tx)' }
-  const seg = (on: boolean): CSSProperties => ({
-    height: 22,
-    padding: '0 9px',
-    display: 'flex',
-    alignItems: 'center',
-    ...(on
-      ? { background: 'var(--panel)', borderRadius: 5, boxShadow: '0 0 0 1px var(--line)', color: 'var(--tx)', fontWeight: 500 }
-      : { color: 'var(--tx2)' })
-  })
-
-  return (
-    <>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 10,
-          padding: '10px 18px',
-          fontSize: 12.5,
-          color: 'var(--tx2)',
-          borderBottom: '1px solid var(--line-soft)',
-          flexShrink: 0
-        }}
-      >
-        <Icon name="description" size={16} color="var(--tx3)" />
-        <span style={{ font: `12px ${MONO}`, color: 'var(--tx)' }}>{plan.file}</span>
-        <span style={{ color: 'var(--tx3)' }}>{plan.meta}</span>
-        <span style={{ flex: 1 }} />
-        <span style={{ display: 'flex', padding: 2, background: 'var(--hover)', borderRadius: 7, fontSize: 12 }}>
-          <button style={seg(view === 'edit')} onClick={() => onView('edit')}>
-            Edit
-          </button>
-          <button style={seg(view === 'preview')} onClick={() => onView('preview')}>
-            Preview
-          </button>
-        </span>
-      </div>
-      {view === 'edit' ? (
-        <textarea
-          className="selectable"
-          value={text}
-          onChange={(e) => onText(e.target.value)}
-          spellCheck={false}
-          style={{
-            flex: 1,
-            minHeight: 0,
-            padding: '26px 36px',
-            border: 0,
-            outline: 'none',
-            resize: 'none',
-            background: 'var(--panel)',
-            color: 'var(--tx)',
-            font: `12.5px/1.65 ${MONO}`
-          }}
-        />
-      ) : (
-        <div
-          className="selectable"
-          style={{
-            flex: 1,
-            minHeight: 0,
-            overflow: 'auto',
-            padding: '26px 36px',
-            fontSize: 13.5,
-            lineHeight: 1.65,
-            color: 'var(--tx)',
-            textWrap: 'pretty'
-          }}
-        >
-          {plan.title && (
-            <h1 style={{ margin: '0 0 6px', fontSize: 21, lineHeight: 1.3, fontWeight: 600, letterSpacing: '-.01em' }}>{plan.title}</h1>
-          )}
-          {plan.subtitle && <div style={{ fontSize: 12, color: 'var(--tx3)', marginBottom: 18 }}>{plan.subtitle}</div>}
-          {plan.blocks.map((b, i) => {
-            const mb = i === plan.blocks.length - 1 ? 18 : 16
-            if (b.kind === 'h2')
-              return (
-                <h2 key={i} style={{ margin: '0 0 6px', fontSize: 14, fontWeight: 600 }}>
-                  {b.text}
-                </h2>
-              )
-            if (b.kind === 'p')
-              return (
-                <p key={i} style={{ margin: `0 0 ${mb}px`, color: 'var(--tx2)' }}>
-                  <RichText parts={b.text} />
-                </p>
-              )
-            const List = b.kind
-            return (
-              <List
-                key={i}
-                style={{
-                  margin: `0 0 ${mb}px`,
-                  paddingLeft: 20,
-                  color: 'var(--tx2)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 4
-                }}
-              >
-                {b.items.map((it, j) => (
-                  <li key={j}>
-                    <RichText parts={it} code={listCode} />
-                  </li>
-                ))}
-              </List>
-            )
-          })}
-          {plan.question && (
-            <div
-              style={{
-                border: '1px solid var(--wait-line)',
-                background: 'var(--wait-bg)',
-                borderRadius: 8,
-                padding: '10px 14px',
-                display: 'flex',
-                gap: 10
-              }}
-            >
-              <Icon name="help" size={17} color="var(--wait-tx)" style={{ marginTop: 2 }} />
-              <div>
-                <div style={{ fontWeight: 600, color: 'var(--wait-tx)', fontSize: 13 }}>Open question</div>
-                <div style={{ color: 'var(--tx)', fontSize: 13 }}>{plan.question}</div>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-      <PanelFooter>
-        {view === 'edit' && onSave ? (
-          <PanelButton icon="save" hint="⌘S" onClick={onSave}>
-            Save
-          </PanelButton>
-        ) : (
-          <PanelButton icon="edit" hint="E" onClick={() => onView('edit')}>
-            Edit
-          </PanelButton>
-        )}
-        <span style={{ flex: 1 }} />
-        {message && (
-          <span style={{ fontSize: 12, color: message.tone === 'err' ? 'var(--err)' : 'var(--ok)', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={message.text}>
-            {message.text}
-          </span>
-        )}
-        <PanelButton primary hint="⌘↵" onClick={onApprove}>
-          Approve and implement
+          Add {included.length} file{included.length === 1 ? '' : 's'} to message
         </PanelButton>
       </PanelFooter>
     </>
@@ -2054,7 +1976,6 @@ type LiveProps = {
   onStop?: () => Promise<{ cancelled: string[] }>
   onRespond?: (requestId: string, decision: AskDecision, answers?: Record<string, string>, note?: string) => void
   onRevert?: (path: string) => Promise<string>
-  onSavePlan?: (body: string) => Promise<void>
   onAttach?: () => Promise<string[]>
   onRename?: (title: string) => Promise<void>
   onDelete?: () => Promise<void>
@@ -2069,6 +1990,7 @@ type LiveProps = {
   onPhone?: () => void
   onBringBack?: () => void
   onRestart?: () => Promise<unknown>
+  onManageReplies?: () => void
   onOpenShell?: ShellStart
   onBtw?: (question: string) => Promise<string>
   onFork?: (req: { title?: string; prompt?: string; branch: boolean }) => Promise<unknown>
@@ -2095,7 +2017,6 @@ function Detail({
   onStop,
   onRespond,
   onRevert,
-  onSavePlan,
   onAttach,
   onRename,
   draftKey,
@@ -2112,6 +2033,7 @@ function Detail({
   onPhone,
   onBringBack,
   onRestart,
+  onManageReplies,
   onOpenShell,
   onBtw,
   onFork,
@@ -2148,8 +2070,6 @@ function Detail({
   }, [panelOpen])
   const [files, setFiles] = useState(data.files)
   const [diffCollapsed, setDiffCollapsed] = useState(false)
-  const [planView, setPlanView] = useState<'edit' | 'preview'>('preview')
-  const [planText, setPlanText] = useState(() => data.planMarkdown ?? (data.plan ? planToMarkdown(data.plan) : ''))
   const [text, setText] = useState(() => (draftKey ? getDraft(draftKey) : ''))
   useEffect(() => {
     if (draftKey) setDraft(draftKey, text)
@@ -2197,7 +2117,6 @@ function Detail({
       setSendError(err instanceof Error ? err.message : String(err))
     })
   }
-  const [planMsg, setPlanMsg] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null)
   const [running, setRunning] = useState(data.running)
   const [sendError, setSendError] = useState<string | null>(null)
   const sending = useRef(false)
@@ -2226,10 +2145,14 @@ function Detail({
     [data.files]
   )
 
-  const showChanges = panelOpen && tab === 'changes' && data.hasChanges
-  const showPlan = panelOpen && tab === 'plan' && data.hasPlan
+  const [diffOpen, setDiffOpen] = useState(false)
+  const [fullOn, setFullOn] = useState(false)
+  const [fullDiffs, setFullDiffs] = useState<Record<string, { lines: DiffLine[]; truncated: boolean } | 'loading' | { error: string }>>({})
+  const showChanges = diffOpen && data.hasChanges
   const activeFile = files.find((f) => f.active)
-  const rawLines = (activeFile && data.diff[activeFile.path]) ?? []
+  const fullEntry = activeFile && fullOn ? fullDiffs[activeFile.path] : undefined
+  const fullLines = fullEntry && typeof fullEntry === 'object' && 'lines' in fullEntry ? fullEntry.lines : null
+  const rawLines = fullLines ?? (activeFile && data.diff[activeFile.path]) ?? []
   const [notes, setNotes] = useState<Record<string, Record<string, string>>>({})
   const [editing, setEditing] = useState<{ path: string; key: string } | null>(null)
   const [revertArmed, setRevertArmed] = useState<string | null>(null)
@@ -2238,7 +2161,7 @@ function Detail({
   const activeLines = useMemo(
     () =>
       rawLines.map((l, i) => {
-        const note = fileNotes[`L${i}`]
+        const note = l.sign === '@' ? undefined : fileNotes[lineKey(l)]
         return note ? { ...l, comment: { initials: 'You', author: 'You', body: [note] } } : l
       }),
     [rawLines, fileNotes]
@@ -2307,9 +2230,20 @@ function Detail({
     if (activeFile) setEditing({ path: activeFile.path, key: 'file' })
   }
   const lineClick = (i: number) => {
-    if (activeFile) setEditing({ path: activeFile.path, key: `L${i}` })
+    const l = rawLines[i]
+    if (activeFile && l && l.sign !== '@') setEditing({ path: activeFile.path, key: lineKey(l) })
   }
 
+  useEffect(() => {
+    if (!fullOn || !diffOpen || !activeFile || !data.diffRoot || !data.diffSource) return
+    const path = activeFile.path
+    if (fullDiffs[path]) return
+    setFullDiffs((m) => ({ ...m, [path]: 'loading' }))
+    window.kokpit
+      ?.fullFileDiff(data.diffRoot, path, data.diffSource)
+      .then((r) => alive.current && setFullDiffs((m) => ({ ...m, [path]: r })))
+      .catch((err: unknown) => alive.current && setFullDiffs((m) => ({ ...m, [path]: { error: err instanceof Error ? err.message : String(err) } })))
+  }, [fullOn, diffOpen, activeFile, data.diffRoot, data.diffSource, fullDiffs, alive])
   const selectFile = (path: string) => {
     setFiles((fs) => fs.map((f) => ({ ...f, active: f.path === path })))
     setDiffCollapsed(false)
@@ -2414,6 +2348,7 @@ function Detail({
   const closeSide = useCallback(() => setSide(null), [])
   const closeTreeDiff = useCallback(() => setTreeDiff(null), [])
   const [restarting, setRestarting] = useState(false)
+  const [compacting, setCompacting] = useState(false)
   const background = useMemo<BackgroundTask[]>(() => {
     const fromTranscript = data.turns.flatMap((t) =>
       t.kind === 'claude'
@@ -2557,6 +2492,15 @@ function Detail({
         sending.current = false
       })
   }
+  const pickQuick = (quick: string) => {
+    setText((cur) => (cur.trim() ? `${cur.trimEnd()}\n${quick}` : quick))
+    window.setTimeout(() => {
+      const el = inputRef.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(el.value.length, el.value.length)
+    }, 0)
+  }
   const queueStates = live?.queue
   const turnOver = !live || live.state === 'idle' || live.state === 'error'
   useEffect(() => {
@@ -2587,19 +2531,55 @@ function Detail({
       notes,
       data.diff
     )
-    if (!onSend) {
-      console.log('continue', message)
-      return
-    }
-    setPanelMsg(null)
-    stick.current = true
-    onSend(message)
-      .then(() => {
-        if (!alive.current) return
-        setNotes({})
-        setPanelMsg({ tone: 'ok', text: 'Sent to Claude' })
-      })
-      .catch((err: unknown) => alive.current && setPanelMsg({ tone: 'err', text: err instanceof Error ? err.message : String(err) }))
+    setText((cur) => (cur.trim() ? `${cur.trimEnd()}\n\n${message}` : message))
+    setNotes({})
+    setPanelMsg({ tone: 'ok', text: 'Added to your message. Edit it and send.' })
+    window.setTimeout(() => {
+      const el = inputRef.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(el.value.length, el.value.length)
+    }, 0)
+  }
+  const renderChanges = (after?: () => void) => (
+    <ChangesPanel
+      files={files}
+      lines={activeLines}
+      note={data.filesNote}
+      collapsed={diffCollapsed}
+      onSelectFile={data.selectableFiles ? selectFile : undefined}
+      onToggleFile={toggleFile}
+      onToggleTests={toggleTests}
+      onToggleCollapse={() => setDiffCollapsed((v) => !v)}
+      onContinue={() => {
+        continueWith()
+        after?.()
+      }}
+      onRevert={revertActive}
+      revertLabel={activeFile && revertArmed === activeFile.path ? 'Click again to revert' : 'Revert'}
+      onComment={commentOnActive}
+      commentCount={noteCount}
+      onLineClick={lineClick}
+      lineEditor={(i) => {
+        const l = rawLines[i]
+        return l && l.sign !== '@' ? editorFor(lineKey(l), `Comment on line ${l.n || l.o}`) : null
+      }}
+      fileEditor={editorFor('file', `Note on ${activeFile?.path.split('/').pop() ?? 'this file'}`)}
+      message={panelMsg}
+      onOpenInEditor={data.diffRoot && activeFile && activeFile.change !== 'D' ? openInEditor : undefined}
+      fullFile={{
+        available: !!data.diffRoot && !!data.diffSource,
+        on: fullOn,
+        status: !fullOn || !activeFile ? 'idle' : fullEntry === 'loading' ? 'loading' : fullEntry && 'error' in fullEntry ? fullEntry.error : fullEntry && 'truncated' in fullEntry && fullEntry.truncated ? 'truncated' : 'idle',
+        onToggle: () => setFullOn((v) => !v)
+      }}
+    />
+  )
+  const openInEditor = (index?: number) => {
+    const root = data.diffRoot
+    if (!root || !activeFile || !window.kokpit) return
+    const line = editorLine(activeLines, index ?? activeLines.findIndex((l) => l.sign === '+' || l.sign === '-'))
+    window.kokpit.openInEditor(root, activeFile.path, line).catch((err: unknown) => alive.current && setPanelMsg({ tone: 'err', text: err instanceof Error ? err.message : String(err) }))
   }
   const revertActive = () => {
     if (!activeFile) return
@@ -2621,29 +2601,6 @@ function Detail({
         setPanelMsg({ tone: 'ok', text: how === 'trashed' ? `Moved ${path.split('/').pop()} to Trash` : `Reverted ${path.split('/').pop()}` })
       })
       .catch((err: unknown) => alive.current && setPanelMsg({ tone: 'err', text: err instanceof Error ? err.message : String(err) }))
-  }
-  const approvePlan = () => {
-    const planAsk = live?.pending.find((p) => p.toolName === 'ExitPlanMode')
-    if (planAsk && onRespond) {
-      setPlanMsg({ tone: 'ok', text: 'Plan approved' })
-      return onRespond(planAsk.requestId, 'allow')
-    }
-    if (!onSend) return console.log('approve and implement plan')
-    setPlanMsg(null)
-    stick.current = true
-    onSend('The plan is approved. Implement it now, step by step.')
-      .then(() => alive.current && setPlanMsg({ tone: 'ok', text: 'Sent to Claude' }))
-      .catch((err: unknown) => alive.current && setPlanMsg({ tone: 'err', text: err instanceof Error ? err.message : String(err) }))
-  }
-  const savePlan = () => {
-    if (!onSavePlan) return setPlanView('preview')
-    onSavePlan(planText)
-      .then(() => {
-        if (!alive.current) return
-        setPlanMsg({ tone: 'ok', text: 'Plan saved' })
-        setPlanView('preview')
-      })
-      .catch((err: unknown) => alive.current && setPlanMsg({ tone: 'err', text: err instanceof Error ? err.message : String(err) }))
   }
   const attach = () => {
     if (!onAttach) return console.log('attach')
@@ -2671,12 +2628,6 @@ function Detail({
         } else if (e.key === 'Enter' && showChanges && !isTyping(e)) {
           e.preventDefault()
           continueWith()
-        } else if (e.key === 'Enter' && showPlan && !isTyping(e)) {
-          e.preventDefault()
-          approvePlan()
-        } else if (e.key === 's' && showPlan && planView === 'edit') {
-          e.preventDefault()
-          savePlan()
         } else if (e.key === '.' && running) {
           e.preventDefault()
           stop()
@@ -2703,7 +2654,6 @@ function Detail({
         e.preventDefault()
         commentOnActive()
       }
-      else if (k === 'e' && showPlan) setPlanView('edit')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -2732,7 +2682,7 @@ function Detail({
         linkPlaceholders={data.linkPlaceholders}
         panelOpen={panelOpen}
         onBack={onBack}
-        onOpenPanel={() => setPanelOpen(true)}
+        onTogglePanel={() => setPanelOpen((v) => !v)}
         onRename={onRename}
         tags={tags}
         tagIds={tagIds}
@@ -2753,6 +2703,23 @@ function Detail({
               }
             : undefined
         }
+        diff={{ count: data.files.length, add: data.files.reduce((n, f) => n + f.add, 0), del: data.files.reduce((n, f) => n + f.del, 0), onClick: () => setDiffOpen(true) }}
+        compact={
+          onSend
+            ? {
+                blocked: running ? 'Claude is working. Compact when it is done.' : null,
+                busy: compacting,
+                onClick: () => {
+                  setCompacting(true)
+                  setSendError(null)
+                  stick.current = true
+                  onSend('/compact')
+                    .catch((err: unknown) => alive.current && setSendError(err instanceof Error ? err.message : String(err)))
+                    .finally(() => alive.current && setCompacting(false))
+                }
+              }
+            : undefined
+        }
         phone={phone}
         onPhone={onPhone}
         onDelete={
@@ -2767,6 +2734,18 @@ function Detail({
       {side && (
         <CommandModal icon="chat_bubble" title="Side question" sub={side.question} onClose={closeSide}>
           <div style={{ padding: '16px 20px' }}>{side.answer === null ? <span style={{ fontSize: 13, color: 'var(--tx3)' }}>Claude is thinking…</span> : <Markdown source={side.answer} size={13.5} />}</div>
+        </CommandModal>
+      )}
+      {diffOpen && (
+        <CommandModal
+          wide
+          fill
+          icon="difference"
+          title="Changes"
+          sub={`${files.length} file${files.length === 1 ? '' : 's'} · click a line to comment, then add the notes to your message`}
+          onClose={() => setDiffOpen(false)}
+        >
+          {data.hasChanges ? renderChanges(() => setDiffOpen(false)) : <EmptyPanel text="No changes yet" />}
         </CommandModal>
       )}
       {treeDiff && (
@@ -3045,25 +3024,18 @@ function Detail({
                 >
                   <Icon name="attach_file" size={18} color="var(--tx2)" />
                 </button>
-                <ComposerChip value={model} options={modelOptions ? modelOptions.map((m) => m.label) : MODELS} onChange={setModel} />
-                <ComposerChip
-                  icon="psychology"
-                  prefix={effortOptions ? 'Effort: ' : 'Thinking: '}
-                  value={thinking}
-                  options={effortOptions ?? THINKING}
-                  onChange={setThinking}
-                />
-                {modelOptions && (
-                  <ComposerChip
-                    icon="shield"
-                    prefix="Mode: "
-                    value={MODE_LABELS[mode]}
-                    options={MODES.map((m) => MODE_LABELS[m])}
-                    onChange={(label) => pickMode(MODES.find((m) => MODE_LABELS[m] === label) ?? 'default')}
-                  />
-                )}
+                {!blockingAsk && <QuickReplies onPick={pickQuick} onManage={onManageReplies} />}
                 <span style={{ flex: 1 }} />
                 <span style={{ fontSize: 11.5, color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{sessionCwd && text.startsWith('!') ? '↵ run in the session folder' : blockingAsk ? '↵ deny and tell Claude what to do instead' : running ? 'Esc to interrupt' : '↵ send · ⇧↵ new line · ⇧⇥ mode'}</span>
+                <ComposerSettings
+                  model={{ value: model, options: modelOptions ? modelOptions.map((m) => m.label) : MODELS, onChange: setModel, groupOf: modelFamily }}
+                  effort={{ label: effortOptions ? 'Effort' : 'Thinking', value: thinking, options: effortOptions ?? THINKING, onChange: setThinking }}
+                  mode={
+                    modelOptions
+                      ? { value: MODE_LABELS[mode], options: MODES.map((m) => MODE_LABELS[m]), onChange: (label) => pickMode(MODES.find((m) => MODE_LABELS[m] === label) ?? 'default') }
+                      : undefined
+                  }
+                />
                 {running ? (
                   <button
                     onClick={stop}
@@ -3141,7 +3113,6 @@ function Detail({
             >
               {TABS.map((t) => {
                 const on = t.id === tab
-                const count = t.id === 'changes' && data.hasChanges ? String(files.length) : ''
                 return (
                   <button
                     key={t.id}
@@ -3159,53 +3130,11 @@ function Detail({
                     }}
                   >
                     {t.label}
-                    {count && <span style={{ fontSize: 11.5, color: 'var(--tx3)', fontWeight: 400 }}>{count}</span>}
                     <span style={{ ...SMALL_KEY, marginLeft: 2 }}>{t.key}</span>
                   </button>
                 )
               })}
-              <span style={{ flex: 1 }} />
-              <IconButton icon="right_panel_close" label="Hide panel" onClick={() => setPanelOpen(false)} />
             </div>
-            {tab === 'changes' &&
-              (data.hasChanges ? (
-                <ChangesPanel
-                  files={files}
-                  lines={activeLines}
-                  note={data.filesNote}
-                  collapsed={diffCollapsed}
-                  onSelectFile={data.selectableFiles ? selectFile : undefined}
-                  onToggleFile={toggleFile}
-                  onToggleTests={toggleTests}
-                  onToggleCollapse={() => setDiffCollapsed((v) => !v)}
-                  onContinue={continueWith}
-                  onRevert={revertActive}
-                  revertLabel={activeFile && revertArmed === activeFile.path ? 'Click again to revert' : 'Revert'}
-                  onComment={commentOnActive}
-                  commentCount={noteCount}
-                  onLineClick={lineClick}
-                  lineEditor={(i) => editorFor(`L${i}`, `Comment on line ${rawLines[i]?.n || rawLines[i]?.o || ''}`)}
-                  fileEditor={editorFor('file', `Note on ${activeFile?.path.split('/').pop() ?? 'this file'}`)}
-                  message={panelMsg}
-                />
-              ) : (
-                <EmptyPanel text="No changes yet" />
-              ))}
-            {tab === 'plan' &&
-              (data.hasPlan && data.plan ? (
-                <PlanPanel
-                  plan={data.plan}
-                  view={planView}
-                  text={planText}
-                  onView={setPlanView}
-                  onText={setPlanText}
-                  onApprove={approvePlan}
-                  onSave={savePlan}
-                  message={planMsg}
-                />
-              ) : (
-                <EmptyPanel text="No plan in this session" />
-              ))}
             {tab === 'activity' && <ActivityPanel turns={data.turns} onLoadEarlier={onLoadEarlier} />}
             {shellSeen && (
               <div style={{ display: tab === 'terminal' ? 'flex' : 'none', flex: 1, minHeight: 0 }}>
@@ -3226,7 +3155,6 @@ export function SessionDetailPage({ mode, onBack }: { mode: DetailMode; onBack: 
     ...SESSION_DETAIL[mode],
     files: DIFF_FILES,
     diff: MOCK_DIFF,
-    plan: PLAN,
     linkPlaceholders: true,
     selectableFiles: false
   }

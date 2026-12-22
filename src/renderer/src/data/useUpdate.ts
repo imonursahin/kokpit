@@ -20,7 +20,7 @@ export function useUpdate(): UpdateStatus | null {
   return status
 }
 
-export function openSettingsSection(section: 'about' | 'doctor' | 'connections', go: (page: 'settings') => void) {
+export function openSettingsSection(section: 'about' | 'doctor' | 'connections' | 'quickReplies', go: (page: 'settings') => void) {
   localStorage.setItem('kokpit.settingsSection', section)
   go('settings')
 }

@@ -1,4 +1,5 @@
 import { ConnectionsPanel } from './ConnectionsPage'
+import { QuickRepliesSettings } from './QuickRepliesSettings'
 import { useEffect, useState, type ReactNode } from 'react'
 import {
   DEFAULT_SETTINGS,
@@ -25,11 +26,12 @@ import { TAG_HEX } from '@/components/TagChip'
 
 const MONO = "'Geist Mono',monospace"
 
-type SectionId = 'general' | 'connections' | 'claude' | 'notifications' | 'github' | 'sessions' | 'doctor' | 'about'
+type SectionId = 'general' | 'connections' | 'quickReplies' | 'claude' | 'notifications' | 'github' | 'sessions' | 'doctor' | 'about'
 
 const SECTIONS: { id: SectionId; icon: string; label: string; sub: string }[] = [
   { id: 'general', icon: 'contrast', label: 'General', sub: 'How Kokpit looks' },
   { id: 'connections', icon: 'cable', label: 'Connections', sub: 'Claude uses these to read your tasks, open pull requests and post updates' },
+  { id: 'quickReplies', icon: 'quickreply', label: 'Quick replies', sub: 'Ready messages you can drop into the message box from the button next to the paperclip' },
   { id: 'claude', icon: 'bolt', label: 'Claude', sub: 'Defaults for new sessions and which Claude Code runs them' },
   { id: 'notifications', icon: 'notifications', label: 'Notifications', sub: 'macOS alerts for sessions, pull requests and meetings' },
   { id: 'github', icon: 'merge', label: 'GitHub', sub: 'The pull requests page and the count in the sidebar' },
@@ -571,6 +573,8 @@ export function SettingsPage({
             )}
 
             {section === 'connections' && <ConnectionsPanel />}
+
+            {section === 'quickReplies' && <QuickRepliesSettings />}
 
             {section === 'claude' && (
               <>

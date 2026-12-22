@@ -1,7 +1,5 @@
 import type { DetailTurn, SessionDetailData } from '@shared/sessionDetail'
-import { parse } from '@/components/Markdown'
-import { relativeTime } from '@/data/useSessions'
-import type { DetailView, Plan, PlanBlock, Rich, TextBlock, Turn } from '@/mock/sessionDetail'
+import type { DetailView, Rich, TextBlock, Turn } from '@/mock/sessionDetail'
 
 
 export function toRich(text: string): Rich {
@@ -44,29 +42,9 @@ export function toTurns(turns: DetailTurn[], earlierCount: number): Turn[] {
   return out
 }
 
-export function toPlan(plan: NonNullable<SessionDetailData['plan']>, nowMs: number): Plan {
-  let title = ''
-  const blocks: PlanBlock[] = []
-  for (const b of parse(plan.markdown)) {
-    if (b.type === 'heading' && b.level === 1 && !title) title = b.text
-    else if (b.type === 'heading' && b.level === 2) blocks.push({ kind: 'h2', text: b.text })
-    else if (b.type === 'list') blocks.push({ kind: b.ordered ? 'ol' : 'ul', items: b.items.map(toRich) })
-    else if (b.type === 'front') blocks.push({ kind: 'p', text: [b.fields.map(([k, v]) => `${k}: ${v}`).join(' · ')] })
-    else blocks.push({ kind: 'p', text: toRich(b.text) })
-  }
-  const updated = relativeTime(plan.updatedAt, nowMs)
-  return {
-    file: plan.file.split('/').pop() || plan.file,
-    meta: updated ? `updated ${updated}` : '',
-    title,
-    blocks
-  }
-}
-
 export function toDetailView(data: SessionDetailData, nowMs: number): DetailView {
   const h = data.header
   const hasChanges = data.files.length > 0
-  const plan = data.plan && toPlan(data.plan, nowMs)
   return {
     header: {
       title: h.title,
@@ -85,9 +63,8 @@ export function toDetailView(data: SessionDetailData, nowMs: number): DetailView
     thinking: 'Medium',
     running: data.running,
     activeSince: data.activeSince,
-    tab: hasChanges ? 'changes' : plan ? 'plan' : 'changes',
+    tab: 'activity',
     hasChanges,
-    hasPlan: !!plan,
     files: data.files.map((f, i) => ({
       path: f.path,
       change: f.change,
@@ -99,10 +76,16 @@ export function toDetailView(data: SessionDetailData, nowMs: number): DetailView
     })),
     diff: Object.fromEntries(data.files.map((f) => [f.path, f.lines])),
     filesNote:
-      data.filesSource === 'git' ? 'not pushed yet' : data.filesSource === 'transcript' ? "from the session's edits" : undefined,
-    plan,
-    planMarkdown: data.plan?.markdown,
+      data.filesSource === 'git'
+        ? 'not pushed yet'
+        : data.filesSource === 'transcript'
+          ? "from the session's edits"
+          : data.filesSource === 'worktree'
+            ? 'every uncommitted change in this folder, not only this session’s'
+            : undefined,
     linkPlaceholders: false,
-    selectableFiles: true
+    selectableFiles: true,
+    diffRoot: data.diffRoot,
+    diffSource: data.diffSource
   }
 }

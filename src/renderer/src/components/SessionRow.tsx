@@ -7,22 +7,30 @@ import { JiraChip, PrChip } from './LinkChips'
 const SUB_COLOR = { running: 'var(--run)', waiting: 'var(--wait-tx)', error: 'var(--err)', done: 'var(--tx3)' } as const
 
 export const SESSION_COLS = '18px minmax(0,1fr) 80px 56px 72px 54px'
+export const SESSION_COLS_NO_COST = '18px minmax(0,1fr) 80px 56px 72px'
+export const SESSION_COLS_COMPACT_NO_COST = '18px minmax(0,1fr) 170px 56px 72px'
 export const SESSION_COLS_COMPACT = '18px minmax(0,1fr) 170px 56px 72px 54px'
 
 export function SessionRow({
   s,
   selected,
   compact,
+  hideCost,
   onOpen,
   onAllow,
-  onPin
+  onPin,
+  onArchive,
+  onRestore
 }: {
   s: SessionSummary
   selected?: boolean
   compact?: boolean
+  hideCost?: boolean
   onOpen?: () => void
   onAllow?: () => void
   onPin?: () => void
+  onArchive?: () => void
+  onRestore?: () => void
 }) {
   const waiting = s.status === 'waiting'
   const subIcon =
@@ -40,7 +48,7 @@ export function SessionRow({
       }}
       style={{
         display: 'grid',
-        gridTemplateColumns: compact ? SESSION_COLS_COMPACT : SESSION_COLS,
+        gridTemplateColumns: compact ? (hideCost ? SESSION_COLS_COMPACT_NO_COST : SESSION_COLS_COMPACT) : hideCost ? SESSION_COLS_NO_COST : SESSION_COLS,
         columnGap: 16,
         alignItems: 'center',
         padding: '10px 28px',
@@ -99,6 +107,34 @@ export function SessionRow({
           ) : (
             s.pinned && <Icon name="keep" size={15} weight={600} color="var(--tx3)" />
           )}
+          {onArchive && (
+            <button
+              className="row-pin"
+              aria-label="Archive"
+              title="Archive"
+              onClick={(e) => {
+                e.stopPropagation()
+                onArchive()
+              }}
+              style={{ display: 'flex', flexShrink: 0, padding: 2, borderRadius: 5, cursor: 'pointer' }}
+            >
+              <Icon name="archive" size={15} color="var(--tx3)" />
+            </button>
+          )}
+          {onRestore && (
+            <button
+              aria-label="Restore"
+              title="Move back to Sessions"
+              onClick={(e) => {
+                e.stopPropagation()
+                onRestore()
+              }}
+              style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, height: 20, padding: '0 7px', borderRadius: 5, border: '1px solid var(--line)', fontSize: 11.5, color: 'var(--tx2)', cursor: 'pointer' }}
+            >
+              <Icon name="unarchive" size={13} color="var(--tx3)" />
+              Restore
+            </button>
+          )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, fontSize: 12, color: SUB_COLOR[s.status] }}>
           {subIcon && <Icon name={subIcon} size={15} />}
@@ -143,7 +179,7 @@ export function SessionRow({
         )}
       </div>
       <div style={{ textAlign: 'right', fontSize: 12, color: 'var(--tx2)', whiteSpace: 'nowrap' }}>{s.time}</div>
-      <div style={{ textAlign: 'right', font: "12px/1 'Geist Mono',monospace", color: 'var(--tx2)' }}>{s.cost}</div>
+      {!hideCost && <div style={{ textAlign: 'right', font: "12px/1 'Geist Mono',monospace", color: 'var(--tx2)' }}>{s.cost}</div>}
     </div>
   )
 }

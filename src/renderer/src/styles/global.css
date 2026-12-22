@@ -162,6 +162,7 @@ body {
 }
 
 .drag { -webkit-app-region: drag }
+body[data-popover] .drag { -webkit-app-region: no-drag }
 .no-drag,
 .drag button,
 .drag input,
@@ -184,6 +185,13 @@ button {
 
 .step-row:hover,
 .menu-item:hover { background: var(--hover) }
+.diff-button:hover { background: var(--sel) !important }
+@container session-header (max-width: 900px) { .hdr-elapsed { display: none !important } }
+@container session-header (max-width: 780px) { .hdr-cost, .hdr-ctx-label { display: none !important } }
+.usage-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: stretch }
+.usage-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px }
+@container overview (max-width: 860px) { .usage-grid { grid-template-columns: minmax(0, 1fr) } }
+@container overview (max-width: 520px) { .usage-stats { grid-template-columns: minmax(0, 1fr) } }
 .row-check { opacity: 0 }
 .sel-wrap:hover .row-check,
 .sel-wrap.any .row-check,
@@ -233,9 +241,4 @@ textarea.bare::placeholder { color: var(--tx3) }
 .tok-meta { color: var(--tx2) }
 .tok-invalid { color: var(--err) }
 
-.nav-row .nav-hint { display: none; }
-.nav-row:hover .nav-hint, .nav-row:focus-visible .nav-hint { display: inline; }
-.nav-row:hover .nav-count, .nav-row:focus-visible .nav-count { display: none; }
-.nav-row .nav-hint-only { display: inline; visibility: hidden; }
-.nav-row:hover .nav-hint-only, .nav-row:focus-visible .nav-hint-only { visibility: visible; }
 .nav-section:hover { color: var(--tx2); }

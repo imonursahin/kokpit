@@ -8,6 +8,7 @@ import { boardColumns } from '@/data/jiraBoard'
 import { SelectChip } from '@/components/Menu'
 import { Status } from '@/components/Status'
 import { Icon, OpenButton, PrimaryButton } from '@/components/primitives'
+import { CopyLink } from '@/components/CopyLink'
 import { JIRA_SITE, MOCK_JIRA_TASKS, type JiraPr, type JiraStatus, type JiraTask } from '@/mock/jira'
 
 const DOTS: Record<JiraStatus, string> = {
@@ -420,6 +421,7 @@ export function JiraPage({
                   {task.status}
                 </span>
                 <span style={{ flex: 1 }} />
+                <CopyLink key={task.key} url={task.url} />
                 <a
                   href={task.url}
                   target="_blank"

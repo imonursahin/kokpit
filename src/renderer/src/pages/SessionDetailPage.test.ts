@@ -84,14 +84,29 @@ test('background shells and subagents show only in the background list, not agai
   expect(runsInBackground({ kind: 'command', label: 'Ran', target: 'vite', state: 'done', meta: 'in background' })).toBe(false)
 })
 
-test('only the selected files go to Claude, with their comments', async () => {
+test('only the selected files go to the message, each comment with the lines around it', async () => {
   const { reviewMessage } = await import('./SessionDetailPage')
-  const diff = { 'b.ts': [{ o: '', n: '', sign: '@', t: '@@' }, { o: 41, n: 42, sign: '+', t: '  const x = 1' }] } as never
-  expect(reviewMessage(['b.ts'], { 'b.ts': { L1: 'rename x' }, 'a.ts': { file: 'not selected' } }, diff)).toBe(
-    'Review of your changes:\nComments:\n- b.ts line 42 (`const x = 1`): rename x'
+  const diff = {
+    'b.ts': [
+      { o: '', n: '', sign: '@', t: '@@' },
+      { o: 40, n: 41, sign: ' ', t: '  before' },
+      { o: 41, n: 42, sign: '+', t: '  const x = 1' },
+      { o: 42, n: 43, sign: '-', t: '  old' }
+    ]
+  } as never
+  expect(reviewMessage(['b.ts'], { 'b.ts': { a42: 'rename x' }, 'a.ts': { file: 'not selected' } }, diff)).toBe(
+    'Review of your changes:\nComments:\n- b.ts line 42: rename x\n  ```diff\n     before\n  +  const x = 1\n  -  old\n  ```'
   )
   expect(reviewMessage(['a.ts', 'b.ts'], { 'b.ts': { file: 'split this' } }, diff)).toBe('Review of your changes:\nComments:\n- b.ts: split this\nLooks good: a.ts')
   expect(reviewMessage([], {}, diff)).toBe('Review of your changes:\nLooks good, continue.')
+})
+
+test('the context is the commented line with up to three lines either side, without hunk headers', async () => {
+  const { diffContext } = await import('./SessionDetailPage')
+  const lines = Array.from({ length: 9 }, (_, i) => ({ o: i, n: i, sign: ' ' as const, t: `l${i}` }))
+  expect(diffContext(lines, 4)).toBe(' l1\n l2\n l3\n l4\n l5\n l6\n l7')
+  expect(diffContext(lines, 0)).toBe(' l0\n l1\n l2\n l3')
+  expect(diffContext([{ o: '', n: '', sign: '@', t: '@@' }, ...lines.slice(0, 2)], 1)).toBe(' l0\n l1')
 })
 
 test('the side panel can grow but never gets narrower than its default width', async () => {
