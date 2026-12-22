@@ -522,8 +522,12 @@ export function App() {
       <Sidebar
         active={page}
         counts={counts}
+        sessions={visible}
         onSelect={selectPage}
         onSearch={() => setSearchOpen(true)}
+        onNew={() => setNewSession({})}
+        onOpenSession={open}
+        onAllow={allow}
         theme={theme}
         onToggleTheme={toggleTheme}
       />

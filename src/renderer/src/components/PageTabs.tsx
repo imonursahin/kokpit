@@ -54,12 +54,18 @@ export function PageTabs({ title, icon, tabs, active, onSelect }: { title: strin
                     <span style={{ fontSize: 11, color: 'var(--tx3)', fontWeight: 400 }}>{t.count}</span>
                   ))}
                 {!!t.badge && (
-                  <span aria-label={`${t.badge} waiting for your review`} style={{ minWidth: 16, height: 16, padding: '0 4px', boxSizing: 'border-box', borderRadius: 8, background: 'var(--run)', color: '#fff', fontSize: 10.5, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    {t.badge}
+                  <span
+                    title={`${t.badge} pull request${t.badge === 1 ? '' : 's'} waiting for your review`}
+                    aria-label={`${t.badge} waiting for your review`}
+                    style={{ height: 16, padding: '0 6px 0 4px', boxSizing: 'border-box', borderRadius: 8, background: 'var(--run-bg)', color: 'var(--run)', fontSize: 10.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 3 }}
+                  >
+                    <Icon name="rate_review" size={11} weight={600} />
+                    {t.badge} to review
                   </span>
                 )}
                 {t.pill && tone && (
-                  <span title={t.pill.title} style={{ height: 16, padding: '0 6px', borderRadius: 8, background: tone.bg, color: tone.fg, fontSize: 10.5, fontWeight: 600, display: 'flex', alignItems: 'center' }}>
+                  <span title={t.pill.title} style={{ height: 16, padding: '0 6px 0 4px', borderRadius: 8, background: tone.bg, color: tone.fg, fontSize: 10.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 3 }}>
+                    <Icon name={t.pill.tone === 'ok' ? 'videocam' : 'schedule'} size={11} weight={600} />
                     {t.pill.text}
                   </span>
                 )}

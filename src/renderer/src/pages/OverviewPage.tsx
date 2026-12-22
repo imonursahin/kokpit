@@ -1,3 +1,4 @@
+import { weekDelta, weekTotals } from '@/data/spend'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Page, SessionSummary } from '@shared/types'
 import type { SessionIndexItem } from '@shared/sessionIndex'
@@ -8,6 +9,7 @@ import { DoctorButton } from '@/components/DoctorButton'
 import { openAboutSettings, openSettingsSection, useUpdate } from '@/data/useUpdate'
 
 const DAY_MS = 86_400_000
+const RECENT_LIMIT = 8
 const cleanError = (m: string) => m.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 const usd = (n: number) => (n >= 100 ? `$${Math.round(n)}` : `$${n.toFixed(2)}`)
 
@@ -36,7 +38,7 @@ function lastSevenDays(items: SessionIndexItem[], nowMs: number): Day[] {
 function Section({ title, count, action, children }: { title: ReactNode; count?: number; action?: ReactNode; children: ReactNode }) {
   return (
     <section style={{ display: 'flex', flexDirection: 'column' }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '22px 28px 10px' }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '16px 28px 8px' }}>
         <span style={{ fontSize: 14, fontWeight: 600 }}>{title}</span>
         {count !== undefined && <span style={{ fontSize: 13, color: 'var(--tx3)' }}>{count}</span>}
         <span style={{ flex: 1 }} />
@@ -48,13 +50,6 @@ function Section({ title, count, action, children }: { title: ReactNode; count?:
 }
 
 type Tab<T extends string> = { id: T; label: string; empty: string }
-
-type NowTab = 'running' | 'unread'
-
-const NOW_TABS: Tab<NowTab>[] = [
-  { id: 'running', label: 'Running now', empty: 'Nothing is running.' },
-  { id: 'unread', label: 'Unread', empty: 'You opened every finished session.' }
-]
 
 type ListTab = 'recent' | 'pinned'
 
@@ -107,12 +102,23 @@ function LinkButton({ children, onClick }: { children: string; onClick: () => vo
   )
 }
 
-function Tile({ label, value, hint }: { label: string; value: string; hint: string }) {
+const CARD = { border: '1px solid var(--line)', borderRadius: 12, padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 } as const
+
+function CardTitle({ title, hint }: { title: string; hint?: string }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '16px 18px', border: '1px solid var(--line)', borderRadius: 12 }}>
-      <span style={{ fontSize: 12.5, color: 'var(--tx2)' }}>{label}</span>
-      <span style={{ fontSize: 24, fontWeight: 600, letterSpacing: '-.02em', fontVariantNumeric: 'tabular-nums' }}>{value}</span>
-      <span style={{ fontSize: 11.5, color: 'var(--tx3)' }}>{hint}</span>
+    <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+      <span style={{ fontSize: 13, fontWeight: 600 }}>{title}</span>
+      {hint && <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{hint}</span>}
+    </div>
+  )
+}
+
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
+      <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{label}</span>
+      <span style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-.02em', fontVariantNumeric: 'tabular-nums' }}>{value}</span>
+      {hint && <span style={{ fontSize: 11.5, color: 'var(--tx3)' }}>{hint}</span>}
     </div>
   )
 }
@@ -120,13 +126,14 @@ function Tile({ label, value, hint }: { label: string; value: string; hint: stri
 function CostChart({ days }: { days: Day[] }) {
   const [hover, setHover] = useState<number | null>(null)
   const max = Math.max(...days.map((d) => d.cost), 0.01)
-  const h = 96
+  const h = 64
+  const todayIndex = days.length - 1
   return (
-    <div style={{ gridColumn: 4, gridRow: '1 / 3', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 10, padding: '16px 18px', border: '1px solid var(--line)', borderRadius: 12, minWidth: 0 }}>
-      <span style={{ fontSize: 12.5, color: 'var(--tx2)' }}>Cost per day, last 7 days</span>
-      <div role="list" aria-label="Cost per day, last 7 days" style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: h, position: 'relative' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div role="list" aria-label="Cost per day, last 7 days" style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: h + 18, position: 'relative' }}>
         {days.map((d, i) => {
-          const barH = d.cost > 0 ? Math.max(3, Math.round((d.cost / max) * (h - 18))) : 0
+          const barH = d.cost > 0 ? Math.max(3, Math.round((d.cost / max) * h)) : 2
+          const on = hover === i || (hover === null && i === todayIndex)
           return (
             <div
               key={d.start}
@@ -134,46 +141,18 @@ function CostChart({ days }: { days: Day[] }) {
               aria-label={`${d.label}: ${usd(d.cost)}`}
               onMouseEnter={() => setHover(i)}
               onMouseLeave={() => setHover(null)}
-              style={{ flex: 1, height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center', position: 'relative', cursor: 'default' }}
+              style={{ flex: 1, height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center', gap: 4, cursor: 'default' }}
             >
-              {hover === i && (
-                <span
-                  style={{
-                    position: 'absolute',
-                    bottom: barH + 6,
-                    padding: '4px 8px',
-                    borderRadius: 6,
-                    background: 'var(--panel)',
-                    border: '1px solid var(--line)',
-                    boxShadow: 'var(--pop)',
-                    fontSize: 11.5,
-                    whiteSpace: 'nowrap',
-                    color: 'var(--tx)',
-                    zIndex: 2,
-                    pointerEvents: 'none'
-                  }}
-                >
-                  {d.label} · {usd(d.cost)}
-                </span>
-              )}
-              <span
-                style={{
-                  width: '100%',
-                  maxWidth: 28,
-                  height: barH,
-                  borderRadius: '4px 4px 0 0',
-                  background: 'var(--tx)',
-                  opacity: hover === null || hover === i ? 0.85 : 0.35
-                }}
-              />
+              <span style={{ fontSize: 11, fontVariantNumeric: 'tabular-nums', color: on ? 'var(--tx)' : 'transparent', fontWeight: 500 }}>{usd(d.cost)}</span>
+              <span style={{ width: '100%', maxWidth: 34, height: barH, borderRadius: '4px 4px 2px 2px', background: d.cost > 0 ? 'var(--tx)' : 'var(--line)', opacity: d.cost > 0 ? (on ? 0.9 : 0.35) : 1 }} />
             </div>
           )
         })}
       </div>
-      <div style={{ display: 'flex', gap: 2, borderTop: '1px solid var(--line)', paddingTop: 6 }}>
-        {days.map((d) => (
-          <span key={d.start} style={{ flex: 1, textAlign: 'center', fontSize: 11, color: 'var(--tx3)', whiteSpace: 'nowrap' }}>
-            {d.label.split(' ')[0]}
+      <div style={{ display: 'flex', gap: 6 }}>
+        {days.map((d, i) => (
+          <span key={d.start} style={{ flex: 1, textAlign: 'center', fontSize: 11, color: i === todayIndex ? 'var(--tx)' : 'var(--tx3)', fontWeight: i === todayIndex ? 500 : 400 }}>
+            {i === todayIndex ? 'Today' : d.label.split(' ')[0]}
           </span>
         ))}
       </div>
@@ -211,32 +190,25 @@ function LimitBar({ w, nowMs }: { w: PlanWindow; nowMs: number }) {
       >
         <div style={{ width: `${pct}%`, height: '100%', borderRadius: 3, background: color, opacity: color === 'var(--tx)' ? 0.85 : 1 }} />
       </div>
-      <span style={{ fontSize: 11.5, color: 'var(--tx3)' }}>{w.resetsAt ? resetsIn(w.resetsAt, nowMs) : ''}</span>
+      <span title={w.resetsAt ? new Date(w.resetsAt).toLocaleString() : undefined} style={{ fontSize: 11.5, color: 'var(--tx3)' }}>
+        {w.resetsAt ? `${resetsIn(w.resetsAt, nowMs)} · ${new Date(w.resetsAt).toLocaleString('en-US', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
+      </span>
     </div>
   )
 }
 
 function PlanLimits({ usage, nowMs }: { usage: Load<PlanUsage>; nowMs: number }) {
-  if (usage.state === 'ready' && !usage.data.available) return null
   const windows = usage.state === 'ready' ? usage.data.windows : []
+  const plan = usage.state === 'ready' && usage.data.plan ? `Claude ${usage.data.plan[0]?.toUpperCase()}${usage.data.plan.slice(1)}` : undefined
   return (
-    <div style={{ gridColumn: '1 / 4', padding: '16px 18px', border: '1px solid var(--line)', borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-        <span style={{ fontSize: 12.5, color: 'var(--tx2)' }}>Plan limits</span>
-        {usage.state === 'ready' && usage.data.plan && (
-          <span style={{ fontSize: 11.5, color: 'var(--tx3)' }}>Claude {usage.data.plan[0]?.toUpperCase()}{usage.data.plan.slice(1)}</span>
-        )}
-      </div>
+    <div style={CARD}>
+      <CardTitle title="Plan limits" hint={plan} />
       {usage.state === 'loading' && <span style={{ fontSize: 12.5, color: 'var(--tx3)' }}>Loading…</span>}
       {usage.state === 'error' && <span style={{ fontSize: 12.5, color: 'var(--tx3)' }}>Could not read plan limits: {cleanError(usage.message)}</span>}
       {usage.state === 'ready' && windows.length === 0 && <span style={{ fontSize: 12.5, color: 'var(--tx3)' }}>No limit used yet in the current windows.</span>}
-      {windows.length > 0 && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 22 }}>
-          {windows.map((w) => (
-            <LimitBar key={w.id} w={w} nowMs={nowMs} />
-          ))}
-        </div>
-      )}
+      {windows.map((w) => (
+        <LimitBar key={w.id} w={w} nowMs={nowMs} />
+      ))}
     </div>
   )
 }
@@ -283,21 +255,21 @@ export function OverviewPage({
     }
   }, [api])
 
-  const waiting = sessions.filter((s) => s.status === 'waiting')
-  const running = sessions.filter((s) => s.status === 'running')
-  const unread = sessions.filter((s) => s.unread && s.status === 'done')
-  const [nowTab, setNowTab] = useState<NowTab | null>(null)
-  const nowLists: Record<NowTab, SessionSummary[]> = { running: [...waiting, ...running], unread }
-  const activeNow: NowTab = nowTab ?? (waiting.length + running.length ? 'running' : 'unread')
+  const [showAll, setShowAll] = useState(false)
   const [listTab, setListTab] = useState<ListTab>(() => storedTab('kokpit.overviewListTab', LIST_TABS) ?? 'recent')
   const pickListTab = (t: ListTab) => {
     localStorage.setItem('kokpit.overviewListTab', t)
     setListTab(t)
+    setShowAll(false)
   }
   const lists: Record<ListTab, SessionSummary[]> = {
-    recent: sessions.filter((s) => s.status !== 'waiting' && s.status !== 'running').slice(0, 5),
+    recent: sessions,
     pinned: sessions.filter((s) => s.pinned).sort((a, b) => pinOrder.indexOf(a.id) - pinOrder.indexOf(b.id))
   }
+
+  const full = lists[listTab]
+  const visible = showAll ? full : full.slice(0, RECENT_LIMIT)
+  const hidden = full.length - visible.length
 
   const shown = useMemo(() => {
     const ids = new Set(sessions.map((s) => s.id))
@@ -308,6 +280,8 @@ export function OverviewPage({
   const todayStart = today?.start ?? startOfDay(nowMs)
   const activeToday = shown.filter((i) => Date.parse(i.lastAt) >= todayStart).length
   const week = days.reduce((sum, d) => sum + d.cost, 0)
+  const totals = weekTotals(shown, nowMs)
+  const delta = weekDelta(totals.current, totals.previous)
 
   return (
     <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--panel)', overflow: 'auto' }}>
@@ -348,37 +322,32 @@ export function OverviewPage({
       </div>
 
 
-      {waiting.length + running.length + unread.length > 0 && (
-        <Section title={<SessionTabs tabs={NOW_TABS} tab={activeNow} counts={{ running: waiting.length + running.length, unread: unread.length }} onTab={setNowTab} />}>
-          <div role="tabpanel" style={{ borderTop: '1px solid var(--line)' }}>
-            {nowLists[activeNow].length ? (
-              nowLists[activeNow].map((s) => <SessionRow key={s.id} s={s} onOpen={() => onOpen(s.id)} onAllow={() => onAllow(s.id, s.askId)} />)
-            ) : (
-              <Empty>{NOW_TABS.find((t) => t.id === activeNow)?.empty}</Empty>
-            )}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 12, padding: '16px 28px 6px', alignItems: 'stretch' }}>
+        {!(plan.state === 'ready' && !plan.data.available) && <PlanLimits usage={plan} nowMs={nowMs} />}
+        <div style={CARD}>
+          <CardTitle title="Spending" hint="by last activity" />
+          <div style={{ display: 'flex', gap: 28, flexWrap: 'wrap' }}>
+            <Stat label="Today" value={usd(today?.cost ?? 0)} hint={`${activeToday} session${activeToday === 1 ? '' : 's'} active`} />
+            <Stat label="Last 7 days" value={usd(week)} hint={delta?.text} />
           </div>
-        </Section>
-      )}
-
-      <Section title="Usage">
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(150px, 1fr)) minmax(260px, 2fr)', gap: 12, padding: '0 28px' }}>
-          <Tile label="Active today" value={String(activeToday)} hint={`session${activeToday === 1 ? '' : 's'} with activity today`} />
-          <Tile label="Spent today" value={usd(today?.cost ?? 0)} hint="by last activity" />
-          <Tile label="Last 7 days" value={usd(week)} hint="by last activity" />
           <CostChart days={days} />
-          <PlanLimits usage={plan} nowMs={nowMs} />
         </div>
-      </Section>
+      </div>
 
       <Section
         title={<SessionTabs tabs={LIST_TABS} tab={listTab} counts={{ recent: lists.recent.length, pinned: lists.pinned.length }} onTab={pickListTab} />}
         action={<LinkButton onClick={() => onGo('sessions')}>All sessions</LinkButton>}
       >
         <div role="tabpanel" style={{ borderTop: '1px solid var(--line)', marginBottom: 28 }}>
-          {lists[listTab].length ? (
-            lists[listTab].map((s) => <SessionRow key={s.id} s={s} onOpen={() => onOpen(s.id)} onAllow={() => onAllow(s.id, s.askId)} />)
+          {visible.length ? (
+            visible.map((s) => <SessionRow key={s.id} s={s} compact onOpen={() => onOpen(s.id)} onAllow={() => onAllow(s.id, s.askId)} />)
           ) : (
             <Empty>{LIST_TABS.find((t) => t.id === listTab)?.empty}</Empty>
+          )}
+          {hidden > 0 && (
+            <button onClick={() => setShowAll(true)} style={{ width: '100%', padding: '12px 28px', textAlign: 'left', fontSize: 12.5, color: 'var(--tx2)', borderBottom: '1px solid var(--line-soft)', cursor: 'pointer' }}>
+              Show {hidden} more
+            </button>
           )}
         </div>
       </Section>
