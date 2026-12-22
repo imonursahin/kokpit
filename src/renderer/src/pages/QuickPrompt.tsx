@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { ImageInput } from '@shared/runner'
 import type { SessionIndexItem } from '@shared/sessionIndex'
-import type { LibraryRepo } from '@shared/library'
 import { relativeTime } from '@shared/time'
 import { Icon, Spinner } from '@/components/primitives'
 import { withImageMarkers } from '@/components/PastedImages'
-import { defaultRepo, findSessions } from '@/data/quickPrompt'
+import { findSessions, readPinned, recentRepos, type QuickRepo } from '@/data/quickPrompt'
 
 type Target = { kind: 'new'; cwd: string } | { kind: 'session'; id: string }
 
@@ -29,7 +28,8 @@ export function QuickPrompt() {
   const [text, setText] = useState('')
   const [images, setImages] = useState<ImageInput[]>([])
   const [sessions, setSessions] = useState<SessionIndexItem[]>([])
-  const [repos, setRepos] = useState<LibraryRepo[]>([])
+  const [repos, setRepos] = useState<QuickRepo[]>([])
+  const [pinnedIds, setPinnedIds] = useState<string[]>([])
   const [target, setTarget] = useState<Target>({ kind: 'new', cwd: '' })
   const [picker, setPicker] = useState<'new' | 'session' | null>(null)
   const [query, setQuery] = useState('')
@@ -46,10 +46,12 @@ export function QuickPrompt() {
   const refresh = useCallback(() => {
     if (!api) return
     setNowMs(Date.now())
-    void Promise.all([api.listSessions().catch(() => []), api.library.list().then((l) => l.repos.filter((r) => !r.assistant)).catch(() => [])]).then(([items, list]) => {
+    setPinnedIds(readPinned(localStorage.getItem('kokpit.pinned')))
+    void Promise.all([api.listSessions().catch(() => []), api.library.list().then((l) => l.repos).catch(() => [])]).then(([items, extra]) => {
+      const list = recentRepos(items, extra)
       setSessions(items)
       setRepos(list)
-      setTarget((t) => (t.kind === 'new' && !list.some((r) => r.root === t.cwd) ? { kind: 'new', cwd: defaultRepo(items, list.map((r) => r.root)) } : t))
+      setTarget((t) => (t.kind === 'new' && !list.some((r) => r.root === t.cwd) ? { kind: 'new', cwd: list[0]?.root ?? '' } : t))
     })
   }, [api])
 
@@ -143,7 +145,8 @@ export function QuickPrompt() {
   const repoName = (cwd: string) => repos.find((r) => r.root === cwd)?.name ?? cwd.split('/').pop() ?? cwd
   const picked = target.kind === 'session' ? sessions.find((s) => s.id === target.id) : undefined
   const targetLabel = target.kind === 'new' ? `New session · ${target.cwd ? repoName(target.cwd) : 'pick a repo'}` : picked?.title || 'Pick a session'
-  const found = findSessions(sessions, query, 7)
+  const found = findSessions(sessions, query, pinnedIds, 7)
+  const rows = [...found.pinned.map((s) => ({ s, pinned: true })), ...found.recent.map((s) => ({ s, pinned: false }))]
   const canSend = !busy && (!!text.trim() || images.length > 0)
 
   return (
@@ -267,10 +270,10 @@ export function QuickPrompt() {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={(e) => {
-                    const first = found[0]
+                    const first = rows[0]
                     if (e.key === 'Enter' && first) {
                       e.preventDefault()
-                      setTarget({ kind: 'session', id: first.id })
+                      setTarget({ kind: 'session', id: first.s.id })
                       setPicker(null)
                       inputRef.current?.focus()
                     }
@@ -279,13 +282,15 @@ export function QuickPrompt() {
                   style={{ flex: 1, border: 0, outline: 0, background: 'transparent', color: 'var(--tx)', fontSize: 13 }}
                 />
               </div>
-              <div role="listbox" aria-label="Session" style={{ display: 'flex', flexDirection: 'column', maxHeight: 260, overflow: 'auto' }}>
-                {found.length === 0 && <span style={{ padding: '6px 8px', fontSize: 12.5, color: 'var(--tx3)' }}>No sessions match.</span>}
-                {found.map((s) => {
+              <div role="listbox" aria-label="Session" style={{ display: 'flex', flexDirection: 'column', maxHeight: 300, overflow: 'auto' }}>
+                {rows.length === 0 && <span style={{ padding: '6px 8px', fontSize: 12.5, color: 'var(--tx3)' }}>No sessions match.</span>}
+                {rows.map(({ s, pinned }, i) => {
                   const on = target.kind === 'session' && target.id === s.id
+                  const heading = found.pinned.length > 0 && (i === 0 ? 'Pinned' : i === found.pinned.length ? 'Recent' : '')
                   return (
+                    <Fragment key={s.id}>
+                    {heading && <span style={{ padding: i ? '8px 8px 2px' : '2px 8px', fontSize: 11, fontWeight: 600, color: 'var(--tx3)', textTransform: 'uppercase', letterSpacing: '.04em' }}>{heading}</span>}
                     <button
-                      key={s.id}
                       role="option"
                       aria-selected={on}
                       onClick={() => {
@@ -296,10 +301,12 @@ export function QuickPrompt() {
                       className="menu-item"
                       style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 7, textAlign: 'left', fontSize: 13, minWidth: 0 }}
                     >
+                      {pinned && <Icon name="push_pin" size={13} color="var(--tx3)" />}
                       <span style={{ fontWeight: on ? 600 : 400, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, flex: 1 }}>{s.title || 'Untitled'}</span>
                       <span style={{ font: `11px ${MONO}`, color: 'var(--tx3)', whiteSpace: 'nowrap' }}>{[s.repo, s.branch].filter(Boolean).join(' / ')}</span>
                       <span style={{ fontSize: 11.5, color: 'var(--tx3)', whiteSpace: 'nowrap', width: 52, textAlign: 'right' }}>{relativeTime(s.lastAt, nowMs)}</span>
                     </button>
+                    </Fragment>
                   )
                 })}
               </div>
