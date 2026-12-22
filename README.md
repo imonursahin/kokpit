@@ -29,31 +29,46 @@ Built with Electron, React, TypeScript and the Claude Agent SDK. It uses your ex
 
 ## Features
 
+The sidebar has four places: **Overview**, **Sessions**, **Workstation** (Jira, pull requests, calendar) and **Context** (CLAUDE.md, memory, skills, agents, commands, hooks, MCP servers, plugins). Below them, running and unread sessions sit in one list, with your 5-hour plan limit, keep-awake, theme and Settings at the bottom.
+
 ### Overview
-- Sessions waiting for you at the top, with Allow and Open right in the row
-- Running and unread sessions in two tabs, with the step Claude is on
-- Today's and last 7 days' cost, a cost-per-day chart, and your plan limits (5-hour session and weekly windows)
-- Active Jira sprint and your pull requests at a glance
+- Usage at a glance: sessions active today, today's and last 7 days' cost, a cost-per-day chart, and your plan limits with the time each one resets
+- Recent and pinned sessions in two tabs
 
 ### Sessions
 - Every Claude Code session on this Mac, read from your transcripts, filtered by state (needs you, running, error, done), Jira task and tag
+- Grouped by date (pinned, today, yesterday, this week, earlier); search by title, repository or branch
+- Archive a session from its row and find it again in the Archived view, or restore it
 - Tags with colours to group sessions; pin sessions to the top and drag to reorder them
 - Jira and pull request chips on each row; hover one to see the task status or the PR's checks and reviews
-- A session counts as running while it has a background job, a shell included
 - Unread dot on sessions that changed since you last looked
 - Keyboard first: arrows to move, Enter to open, Y to allow, G W to jump to the next waiting session
 
 ### Session detail and chat
 - The conversation as the Claude Code CLI shows it: your messages and Claude's answers in the open, tools and thinking grouped in collapsible work blocks
-- Approvals, questions, plan approval, retries, errors and notes behave like the CLI
-- Subagents, workflow runs and background jobs open live; read a background shell's log or stop a single job
-- Continue the session from Kokpit with model, effort and permission mode pickers; slash commands and @ files autocomplete
+- Approvals (plan approval included, with the plan in the card), questions, retries, errors and notes behave like the CLI
+- Subagents, workflow runs and background jobs open live, and a dock lists the agents still running; read a background shell's log or stop a single job
+- The header shows context use, time and cost. Past 80% context a **Compact now** button frees space. The More menu holds Continue on phone, Restart session and Delete
+- One button sets model, effort and permission mode; slash commands and @ files autocomplete
+- Quick replies: ready messages you drop into the message box from the button next to the paperclip, managed in Settings
 - Paste images, or drag a file into the message box to insert its path
 - Messages sent while Claude works are queued; take one back before it runs, and Esc puts an unanswered message back in the box
-- Changes panel: syntax-highlighted diffs, comment on a file and send only the files you select, revert a file, rewind Claude's edits
-- Plan panel: read or edit the plan, then approve and implement
-- The side panel opens at its default width and can be dragged wider
-- Hover the Jira key in the header to see the task
+- A banner tells you when the plan limit stops the session and when it resets
+- Side panel with a terminal in the session's folder and the session's activity
+
+### Diff viewer
+- **Show diff** in the session header opens every change in a large window: the file list on the left, the diff on the right
+- Changes come from Claude's edits, or from the folder's uncommitted changes when Claude edited through the shell
+- **Full file** shows the whole file with the changes highlighted, like an editor; long lines wrap to the window
+- **Open in VS Code** opens the file at the first change; ⌘-click a line to open it at that line
+- Comment on a line or a file, then add the comments, with the lines around them, to your message to Claude
+- Hide or include test files, and revert a file
+
+### Quick prompt
+- Press **⌥⌘K** in any app: pick an area of the screen, and a small box opens with the screenshot attached
+- Write your message and send it to a new session (pick the repository) or to one you already have (search by title, repository or branch)
+- Enter sends, ⌘Enter sends and opens the session in Kokpit, Esc closes; add more screenshots from the box
+- Works while Kokpit runs, with its window closed too. Change the shortcut (up to three keys) or turn it off in Settings
 
 ### Continue on your phone
 - One click hands a session to Claude Code's Remote Control, so you can pick it up in the Claude app on your phone
@@ -61,31 +76,25 @@ Built with Electron, React, TypeScript and the Claude Agent SDK. It uses your ex
 - "Bring back to Kokpit" returns the session here; Kokpit's message box stays locked while it is on the phone
 
 ### New session
-- Pick a repository, an optional title and prompt, model, effort and mode, then start (⌘N)
+- Pick a repository, an optional title and prompt, model, effort and mode, then start (⌘N, or + next to search)
 - From a Jira task, Kokpit offers the task's existing sessions before starting a new one
 - Leave the prompt empty to open the session and write the first message there
 
-### Jira tasks
-- Your tasks in the active sprint, grouped by status, with linked sessions and pull requests
-- Start a session for a task in one click
+### Workstation
+- **Jira**: your tasks in the active sprint, grouped by status, with linked sessions and pull requests; start a session for a task or copy its link
+- **Pull requests**: your open pull requests and the ones waiting for your review, with CI checks (latest run per check) and reviews; copy a PR's link from its row
+- **Calendar**: today's meetings or the whole week from Google Calendar. The meeting in progress is marked, the next one shows the minutes left, and Join opens Google Meet, Zoom or Teams
+- The sidebar shows a live meeting, the minutes to the next one and the number of reviews waiting for you
 
-### Pull requests
-- Your open pull requests and the ones waiting for your review
-- CI checks (latest run per check) and reviews (approvals, changes requested) per PR
-
-### Calendar
-- Connect Google Calendar and see today's meetings or the whole week
-- The meeting in progress is marked green, the next one shows the minutes left; Join opens Google Meet, Zoom or Teams
-- A reminder 1, 3, 5 or 10 minutes before each meeting, at the time you pick
-
-### Configure
+### Context
 - **CLAUDE.md**: edit the global and per-repo instructions
+- **Memory**: browse and clean up Claude's memory files (⇧⌘M)
 - **Skills, agents, commands**: create, edit, upload and delete them, with frontmatter fields and a Markdown preview
 - **Skill folders**: see and create the files inside a skill, such as `references/*.md`
 - **Commands with arguments**: declare one or more arguments; Kokpit fills in `$ARGUMENTS` or `$0`, `$1`…
 - **Hooks**: see and edit the hooks Claude Code runs
-- **Memory**: browse and clean up Claude's memory files (⇧⌘M)
-- **MCP servers**: global and per-project servers in one list
+- **MCP servers**: global and per-project servers in one list; add one with a form (command, URL, environment variables, headers) or as JSON, or import the servers you set up in Claude Desktop
+- **Plugins**: installed plugins with their settings, a Discover tab to install new ones, and the marketplaces they come from
 
 ### Menu bar
 - Plan usage and the number of sessions waiting, right in the menu bar; the icon turns orange when a session waits and blue when one finished unread
@@ -97,6 +106,12 @@ Built with Electron, React, TypeScript and the Claude Agent SDK. It uses your ex
 - When CI fails on your pull request, someone requests changes, or someone asks for your review
 - Before a meeting starts, and when a new Kokpit version is out
 - Each event can be turned on or off; click a notification to jump to that session, PR or meeting
+
+### Settings
+- **Connections**: GitHub, Jira and Google Calendar accounts
+- **Quick replies** and **Quick prompt** shortcut
+- **Backup**: export every setting, the theme and your quick replies to a JSON file, and import it on another Mac. Connections stay out of the file; values that do not fit the new Mac are skipped and listed
+- Defaults for new sessions, notifications, GitHub refresh, where sessions are read from, Doctor and About
 
 ### Everywhere
 - Search across sessions, skills, agents and rules (⌘K)
@@ -110,7 +125,7 @@ Built with Electron, React, TypeScript and the Claude Agent SDK. It uses your ex
 
 ## Screenshots
 
-**Overview**: what needs you, what's running, usage and plan limits, sprint and pull requests.
+**Overview**: usage, plan limits and recent sessions.
 
 ![Overview](docs/screenshots/overview.png)
 
@@ -122,13 +137,9 @@ The same screen in dark mode.
 
 ![Sessions](docs/screenshots/sessions.png)
 
-**Session detail**: the conversation, work blocks, and a syntax-highlighted diff of the changes Claude made.
+**Session detail**: the conversation and work blocks.
 
 ![Session detail](docs/screenshots/session.png)
-
-**Plan review**: read or edit the plan, or approve and implement.
-
-![Plan review](docs/screenshots/plan.png)
 
 **Continue on your phone**: the session runs through Remote Control and Kokpit shows where it is.
 
@@ -289,3 +300,6 @@ The workflow needs one repository secret, `TAP_DEPLOY_KEY`: a deploy key with wr
 - **Jira, GitHub and Google Calendar tokens**: encrypted with the macOS Keychain in the app's data folder. They never leave this Mac. Google Calendar is read only.
 - **Continue on your phone**: runs `claude --resume <session> --remote-control` in the session's folder. The session then goes through Claude Code's Remote Control, the same as starting it from a terminal.
 - **Plan usage**: read from your Claude Code login through the Claude Agent SDK.
+- **Diff viewer**: runs `git diff` in the session's repository, read only. Revert and Open in VS Code only touch the file you pick, and only inside that repository.
+- **Quick prompt**: the screenshot is taken with macOS `screencapture` into a temporary file that is deleted right after. macOS asks for Screen Recording permission the first time.
+- **Settings backup**: Export writes a JSON file where you choose. Import reads the file you pick and changes only Kokpit's settings, theme and quick replies.
