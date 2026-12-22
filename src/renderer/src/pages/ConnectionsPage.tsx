@@ -356,7 +356,7 @@ function ConnectionCard({ c, onSet, actions }: { c: Connection; onSet?: (status:
   )
 }
 
-export function ConnectionsPage() {
+export function ConnectionsPanel() {
   const api = window.kokpit
   const live = useConnectionStatus()
   const [connections, setConnections] = useState(MOCK_CONNECTIONS)
@@ -389,24 +389,12 @@ export function ConnectionsPage() {
   }, [firstExpired])
 
   return (
-    <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'auto', background: 'var(--panel)' }}>
-      <div className="drag" style={{ padding: '22px 28px 18px' }}>
-        <div style={{ maxWidth: 780, display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: '-.01em' }}>Connections</h1>
-          <div style={{ fontSize: 13, color: 'var(--tx2)' }}>
-            Claude uses these to read your tasks, open pull requests and post updates.
-          </div>
-        </div>
-      </div>
-      <div style={{ padding: '0 28px 22px' }}>
-        <div style={{ maxWidth: 780, display: 'flex', flexDirection: 'column', gap: 18 }}>
-          {api
-            ? live.list?.map((i) => <ConnectionCard key={i.id} c={toConnection(i, nowMs)} actions={actionsFor(i.id)} />)
-            : connections.map((c) => <ConnectionCard key={c.id} c={c} onSet={(status) => setStatus(c.id, status)} />)}
-          {live.error && <div style={{ fontSize: 12.5, color: 'var(--err)' }}>{live.error}</div>}
-          <div style={{ fontSize: 12, color: 'var(--tx3)' }}>Tokens are stored in the macOS Keychain and never leave this machine.</div>
-        </div>
-      </div>
-    </main>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {api
+        ? live.list?.map((i) => <ConnectionCard key={i.id} c={toConnection(i, nowMs)} actions={actionsFor(i.id)} />)
+        : connections.map((c) => <ConnectionCard key={c.id} c={c} onSet={(status) => setStatus(c.id, status)} />)}
+      {live.error && <div style={{ fontSize: 12.5, color: 'var(--err)' }}>{live.error}</div>}
+      <div style={{ fontSize: 12, color: 'var(--tx3)' }}>Tokens are stored in the macOS Keychain and never leave this machine.</div>
+    </div>
   )
 }

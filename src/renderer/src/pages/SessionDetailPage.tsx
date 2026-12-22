@@ -17,6 +17,8 @@ import { getDraft, getQueued, setDraft, setQueued, type QueuedMessage } from '@/
 import type { SessionTag } from '@shared/settings'
 import { StepRow, SubagentOpen, type Step } from '@/components/StepRow'
 import { useSlashCommands } from '@/components/SlashCommands'
+import { Banner } from '@/components/Banner'
+import { isLimitText, limitBanner } from '@/data/banners'
 import { useFileMentions } from '@/components/FileMentions'
 import { usePastedImages, withImageMarkers } from '@/components/PastedImages'
 import { toDetailView, toRich } from '@/data/detailAdapter'
@@ -111,6 +113,45 @@ function IconButton({ icon, label, onClick, size = 18 }: { icon: string; label: 
         <Icon name={icon} size={size} color="var(--tx3)" />
       </button>
     </Tip>
+  )
+}
+
+function SessionMenu({ onDelete }: { onDelete: () => void }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    window.addEventListener('mousedown', close)
+    window.addEventListener('keydown', esc)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', esc)
+    }
+  }, [open])
+  return (
+    <div ref={ref} style={{ position: 'relative', display: 'flex' }}>
+      <IconButton icon="more_horiz" label="More" onClick={() => setOpen((v) => !v)} />
+      {open && (
+        <div role="menu" style={{ position: 'absolute', top: 28, right: 0, minWidth: 180, background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 9, boxShadow: 'var(--pop)', padding: 4, zIndex: 30 }}>
+          <button
+            role="menuitem"
+            className="menu-item"
+            onClick={() => {
+              setOpen(false)
+              onDelete()
+            }}
+            style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', height: 30, padding: '0 8px', borderRadius: 6, fontSize: 12.5, color: 'var(--err)', textAlign: 'left' }}
+          >
+            <Icon name="delete" size={16} color="var(--err)" />
+            Delete session…
+          </button>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -444,10 +485,17 @@ function Header({
         <Status status={h.status} label />
         {onTags && <TagPicker tags={tags ?? []} tagIds={tagIds ?? []} onTags={onTags} />}
         <span style={{ flex: 1 }} />
-        {h.context && <ContextMeter used={h.context.used} window={h.context.window} />}
-        <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{h.elapsed}</span>
-        <span style={{ font: `12.5px/1 ${MONO}`, color: 'var(--tx2)' }}>{h.cost}</span>
-        <span style={{ width: 1, height: 18, background: 'var(--line)' }} />
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 14, height: 28, padding: '0 12px', borderRadius: 8, background: 'var(--hover)' }}>
+          {h.context && <ContextMeter used={h.context.used} window={h.context.window} />}
+          {h.elapsed && (
+            <span title="Time from the first message to the last one" style={{ fontSize: 12, color: 'var(--tx3)', whiteSpace: 'nowrap', cursor: 'default' }}>
+              {h.elapsed}
+            </span>
+          )}
+          <span title="Cost of this session so far" style={{ font: `12.5px/1 ${MONO}`, color: 'var(--tx2)', cursor: 'default' }}>
+            {h.cost}
+          </span>
+        </span>
         {restart && (
           <Tip label={restart.blocked ?? (restart.busy ? 'Restarting…' : 'Restart session: reloads settings, MCP servers and CLAUDE.md, keeps the conversation')} side="bottom">
             <button
@@ -468,11 +516,7 @@ function Header({
           </Tip>
         )}
         {!panelOpen && <IconButton icon="right_panel_open" label="Show panel" onClick={onOpenPanel} />}
-        {onDelete ? (
-          <IconButton icon="delete" label="Delete session" onClick={onDelete} />
-        ) : (
-          <IconButton icon="more_horiz" label="More" onClick={() => console.log('session menu')} />
-        )}
+        {onDelete && <SessionMenu onDelete={onDelete} />}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--tx2)', paddingLeft: 28 }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontFamily: MONO }}>
@@ -492,18 +536,7 @@ function Header({
               )}
             </span>
           </JiraChip>
-        ) : (
-          linkPlaceholders && (
-            <button
-              onClick={() => console.log('link jira')}
-              style={{ ...chip, background: 'transparent', border: '1px dashed var(--tx3)', color: 'var(--tx)' }}
-            >
-              <Icon name="add_link" size={15} color="var(--tx2)" />
-              Link to Jira task
-              <span style={SMALL_KEY}>⌘J</span>
-            </button>
-          )
-        )}
+        ) : null}
         {h.pr ? (
           <span style={chip}>
             {h.pr.url || h.jira ? (
@@ -566,61 +599,78 @@ export function liveBackground(fromTranscript: BackgroundTask[], live: Backgroun
   return [...shown, ...live.filter((b) => !fromTranscript.some((t) => (b.toolUseId && b.toolUseId === t.id) || (b.taskId && b.taskId === t.taskId)))]
 }
 
-function BackgroundRows({ tasks, onStop }: { tasks: BackgroundTask[]; onStop?: (taskId: string) => Promise<void> }) {
+function AgentDock({ tasks, onStop }: { tasks: BackgroundTask[]; onStop?: (taskId: string) => Promise<void> }) {
   const [stopping, setStopping] = useState<Set<string>>(() => new Set())
-  const open = useContext(SubagentOpen)
+  const [open, setOpen] = useState(true)
+  const openTask = useContext(SubagentOpen)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(t)
   }, [])
+  const agents = tasks.filter((t) => /agent/i.test(t.kind)).length
+  const label = agents === tasks.length ? `${tasks.length} agent${tasks.length === 1 ? '' : 's'} running` : `${tasks.length} background task${tasks.length === 1 ? '' : 's'} running`
   return (
-    <div role="status" aria-live="polite" style={{ display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0 }}>
-      {tasks.map((t) => (
-        <div
-          key={t.id}
-          role={t.ref && open ? 'button' : undefined}
-          tabIndex={t.ref && open ? 0 : undefined}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && e.target === e.currentTarget && t.ref) open?.(t.ref)
-          }}
-          title={t.ref && open ? 'Open' : undefined}
-          className={t.ref && open ? 'step-row' : undefined}
-          onClick={() => t.ref && open?.(t.ref)}
-          style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--tx2)', minWidth: 0, padding: '2px 8px', margin: '0 -8px', borderRadius: 6, cursor: t.ref && open ? 'pointer' : undefined }}
-        >
-          <Spinner size={12} />
-          <span style={{ flexShrink: 0, color: 'var(--tx3)' }}>{t.kind}</span>
-          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.description}</span>
-          <span style={{ flexShrink: 0, color: 'var(--tx3)', fontVariantNumeric: 'tabular-nums' }}>
-            {t.startedAt ? elapsedLabel(now - Date.parse(t.startedAt)) : ''}
-            {t.toolUses ? ` · ${t.toolUses} tool uses` : ''}
-            {t.lastTool ? ` · ${t.lastTool}` : ''}
-          </span>
-          {onStop && t.taskId && (
-            <button
-              aria-label={`Stop ${t.description}`}
-              title="Stop this task"
-              disabled={stopping.has(t.taskId)}
-              onClick={(e) => {
-                e.stopPropagation()
-                const id = t.taskId
-                if (!id) return
-                setStopping((cur) => new Set(cur).add(id))
-                onStop(id).catch(() => setStopping((cur) => {
-                  const next = new Set(cur)
-                  next.delete(id)
-                  return next
-                }))
-              }}
-              style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto', flexShrink: 0, height: 22, padding: '0 8px', border: '1px solid var(--line)', borderRadius: 6, fontSize: 11.5, color: 'var(--tx2)', cursor: 'pointer', opacity: stopping.has(t.taskId) ? 0.5 : 1 }}
-            >
-              <Icon name="stop" size={13} color="var(--tx3)" />
-              {stopping.has(t.taskId) ? 'Stopping…' : 'Stop'}
-            </button>
-          )}
-        </div>
-      ))}
+    <div role="status" aria-live="polite" style={{ border: '1px solid var(--line)', borderRadius: 12, background: 'var(--panel)', overflow: 'hidden', flexShrink: 0 }}>
+      <button
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '10px 14px', fontSize: 13.5, fontWeight: 500, textAlign: 'left', cursor: 'pointer' }}
+      >
+        <Spinner size={14} />
+        <span style={{ flex: 1 }}>{label}</span>
+        <Icon name={open ? 'expand_less' : 'expand_more'} size={18} color="var(--tx3)" />
+      </button>
+      {open &&
+        tasks.map((t) => (
+          <div
+            key={t.id}
+            role={t.ref && openTask ? 'button' : undefined}
+            tabIndex={t.ref && openTask ? 0 : undefined}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && e.target === e.currentTarget && t.ref) openTask?.(t.ref)
+            }}
+            onClick={() => t.ref && openTask?.(t.ref)}
+            className={t.ref && openTask ? 'step-row' : undefined}
+            title={t.ref && openTask ? 'Open' : undefined}
+            style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 14px', borderTop: '1px solid var(--line-soft)', fontSize: 13, minWidth: 0, cursor: t.ref && openTask ? 'pointer' : undefined }}
+          >
+            <span style={{ width: 22, height: 22, borderRadius: '50%', background: 'var(--hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <Icon name={/agent/i.test(t.kind) ? 'smart_toy' : 'terminal'} size={14} color="var(--tx3)" />
+            </span>
+            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.description}</span>
+            <span style={{ flexShrink: 0, font: `11.5px ${MONO}`, color: 'var(--run)' }}>{t.kind}</span>
+            <span style={{ flex: 1 }} />
+            <span style={{ flexShrink: 0, color: 'var(--tx3)', fontVariantNumeric: 'tabular-nums' }}>
+              {t.startedAt ? elapsedLabel(now - Date.parse(t.startedAt)) : ''}
+              {t.lastTool ? ` · ${t.lastTool}` : ''}
+            </span>
+            {onStop && t.taskId && (
+              <button
+                aria-label={`Stop ${t.description}`}
+                title="Stop this task"
+                disabled={stopping.has(t.taskId)}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  const id = t.taskId
+                  if (!id) return
+                  setStopping((cur) => new Set(cur).add(id))
+                  onStop(id).catch(() =>
+                    setStopping((cur) => {
+                      const next = new Set(cur)
+                      next.delete(id)
+                      return next
+                    })
+                  )
+                }}
+                style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, height: 24, padding: '0 8px', border: '1px solid var(--line)', borderRadius: 6, fontSize: 11.5, color: 'var(--tx2)', cursor: 'pointer', opacity: stopping.has(t.taskId) ? 0.5 : 1 }}
+              >
+                <Icon name="stop" size={13} color="var(--tx3)" />
+                {stopping.has(t.taskId) ? 'Stopping…' : 'Stop'}
+              </button>
+            )}
+          </div>
+        ))}
     </div>
   )
 }
@@ -1280,7 +1330,17 @@ function OrderedParts({ parts }: { parts: TurnPart[] }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       {groupParts(parts).map((g, i) =>
-        g.kind === 'text' ? <Markdown key={i} source={g.text} size={13.5} /> : <WorkBlock key={i} parts={g.parts} />
+        g.kind === 'text' ? (
+          isLimitText(g.text) ? (
+            <Banner key={i} tone="error">
+              {g.text.trim()}
+            </Banner>
+          ) : (
+            <Markdown key={i} source={g.text} size={13.5} />
+          )
+        ) : (
+          <WorkBlock key={i} parts={g.parts} />
+        )
       )}
     </div>
   )
@@ -1292,27 +1352,13 @@ const RewindOpen = createContext<((t: RewindTarget) => void) | null>(null)
 function TurnView({ turn, onLoadEarlier }: { turn: Turn; onLoadEarlier?: () => void }) {
   const rewind = useContext(RewindOpen)
   if (turn.kind === 'earlier' && turn.tone)
-    return (
-      <div
-        className="selectable"
-        role={turn.tone === 'error' ? 'alert' : undefined}
-        style={{
-          alignSelf: turn.text.includes('\n') || turn.text.length > 80 ? 'stretch' : 'flex-start',
-          display: 'flex',
-          alignItems: 'flex-start',
-          gap: 8,
-          padding: '8px 12px',
-          border: `1px solid ${turn.tone === 'error' ? 'var(--err)' : 'var(--line)'}`,
-          borderRadius: 10,
-          fontSize: 12.5,
-          lineHeight: 1.5,
-          color: turn.tone === 'error' ? 'var(--err)' : 'var(--tx2)',
-          whiteSpace: 'pre-wrap',
-          overflowWrap: 'anywhere',
-          flexShrink: 0
-        }}
-      >
-        <Icon name={turn.tone === 'error' ? 'error' : 'info'} size={16} color={turn.tone === 'error' ? 'var(--err)' : 'var(--tx3)'} />
+    return turn.tone === 'error' ? (
+      <div style={{ flexShrink: 0 }}>
+        <Banner tone="error">{turn.text}</Banner>
+      </div>
+    ) : (
+      <div className="selectable" style={{ alignSelf: 'flex-start', display: 'flex', alignItems: 'flex-start', gap: 8, padding: '8px 12px', border: '1px solid var(--line)', borderRadius: 10, fontSize: 12.5, lineHeight: 1.5, color: 'var(--tx2)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', flexShrink: 0 }}>
+        <Icon name="info" size={16} color="var(--tx3)" />
         <span>{turn.text}</span>
       </div>
     )
@@ -2533,6 +2579,7 @@ function Detail({
     return () => clearTimeout(t)
   }, [outbox, queueStates, turnOver])
   const errorLine = sendError ?? live?.lastError
+  const limit = limitBanner(live?.limit)
   const blockingAsk = live?.pending.find((p) => p.toolName !== 'AskUserQuestion')
   const continueWith = () => {
     const message = reviewMessage(
@@ -2796,9 +2843,6 @@ function Detail({
               {(running || (data.header.status === 'running' && !background.length)) && !live?.pending.length && (
                 <WorkingRow since={data.activeSince} {...activityLabel(live?.activity, lastRunningStep(data.turns))} />
               )}
-              {background.length > 0 && (
-                <BackgroundRows tasks={background} onStop={live ? (taskId) => window.kokpit?.runner.stopTask(live.sessionId, taskId) ?? Promise.resolve() : undefined} />
-              )}
               {live?.pending.map((p, i) =>
                 p.toolName === 'AskUserQuestion' ? (
                   <QuestionCard
@@ -2884,14 +2928,18 @@ function Detail({
                 )}
               </div>
             )}
-            {notice && (
-              <div role="status" style={{ padding: '0 4px 6px', fontSize: 12, color: 'var(--ok)' }} onClick={() => setNotice(null)}>
-                {notice}
-              </div>
-            )}
-            {errorLine && (
-              <div className="selectable" style={{ padding: '0 4px 6px', fontSize: 12, lineHeight: 1.5, color: 'var(--err)' }}>
-                {errorLine}
+            {(background.length > 0 || notice || errorLine || limit) && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 8 }}>
+                {background.length > 0 && (
+                  <AgentDock tasks={background} onStop={live ? (taskId) => window.kokpit?.runner.stopTask(live.sessionId, taskId) ?? Promise.resolve() : undefined} />
+                )}
+                {limit && <Banner tone={limit.tone}>{limit.text}</Banner>}
+                {errorLine && !(limit?.tone === 'error' && /limit/i.test(errorLine)) && <Banner tone="error">{errorLine}</Banner>}
+                {notice && (
+                  <Banner tone="ok" onDismiss={() => setNotice(null)}>
+                    {notice}
+                  </Banner>
+                )}
               </div>
             )}
             {phone ? (

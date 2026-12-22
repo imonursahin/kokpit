@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { Page } from '@shared/types'
 import type { LibraryKind } from '@shared/library'
+import type { MeetingState } from '@shared/meetings'
 import { Icon, Kbd } from './primitives'
+import { CONTEXT_KEY, isContextPage, lastContextPage } from '@/data/contextTabs'
+import { meetingPill, type AlertPill } from '@/data/workAlerts'
+import { WORK_KEY, isWorkPage, lastWorkPage, visibleWorkTabs } from '@/data/workTabs'
 
 type NavItem = {
   id: Page
@@ -10,6 +14,7 @@ type NavItem = {
   keyHint: string
   wait?: number
   review?: number
+  pill?: AlertPill | null
   count?: string
   warn?: boolean
   iconColor?: string
@@ -27,7 +32,7 @@ export type SidebarCounts = Record<LibraryKind, number> & {
   calendar?: boolean
   plugins?: number | null
   meetings?: number
-  meeting?: { state: 'live' | 'soon'; title: string }
+  meeting?: MeetingState
 }
 
 function Row({ item, active, onSelect }: { item: NavItem; active: boolean; onSelect: (p: Page) => void }) {
@@ -72,6 +77,25 @@ function Row({ item, active, onSelect }: { item: NavItem; active: boolean; onSel
           }}
         >
           {item.wait}
+        </span>
+      )}
+      {item.pill && (
+        <span
+          title={item.pill.title}
+          style={{
+            height: 18,
+            padding: '0 6px',
+            boxSizing: 'border-box',
+            borderRadius: 9,
+            background: item.pill.tone === 'ok' ? 'var(--ok-bg)' : 'var(--wait-bg)',
+            color: item.pill.tone === 'ok' ? 'var(--ok)' : 'var(--wait-tx)',
+            fontSize: 11,
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center'
+          }}
+        >
+          {item.pill.text}
         </span>
       )}
       {!!item.review && (
@@ -184,46 +208,31 @@ export function Sidebar({
 }) {
   const work: NavItem[] = [
     { id: 'overview', icon: 'space_dashboard', label: 'Overview', keyHint: '' },
-    { id: 'sessions', icon: 'forum', label: 'Sessions', keyHint: '⌘1', wait: counts.waiting },
-    ...(counts.jiraConnected ? [{ id: 'jira' as const, icon: 'task_alt', label: 'Jira tasks', keyHint: '⌘2', count: String(counts.jira) }] : []),
-    ...(counts.githubConnected ? [{ id: 'prs' as const, icon: 'merge', label: 'Pull requests', keyHint: '⌘3', count: String(counts.prs), review: counts.prReviews, iconColor: counts.prReviews ? 'var(--run)' : undefined, title: counts.prReviews ? `${counts.prReviews} waiting for your review` : undefined }] : []),
-    ...(counts.calendar
-      ? [
-          {
-            id: 'calendar' as const,
-            icon: counts.meeting?.state === 'live' ? 'videocam' : counts.meeting?.state === 'soon' ? 'notifications_active' : 'calendar_month',
-            iconColor: counts.meeting?.state === 'live' ? 'var(--ok)' : counts.meeting?.state === 'soon' ? 'var(--wait)' : undefined,
-            title: counts.meeting?.title,
-            label: 'Calendar',
-            keyHint: '',
-            count: String(counts.meetings ?? 0)
-          }
-        ]
-      : [])
+    { id: 'sessions', icon: 'forum', label: 'Sessions', keyHint: '⌘1', wait: counts.waiting }
   ]
-  const instructionItems: NavItem[] = [
-    { id: 'instructions', icon: 'description', label: 'CLAUDE.md', keyHint: '⌘4', count: String(counts.instructions) },
-    { id: 'memory', icon: 'psychology', label: 'Memory', keyHint: '⇧⌘M', count: String(counts.memory) }
-  ]
-  const extendItems: NavItem[] = [
-    { id: 'skills', icon: 'bolt', label: 'Skills', keyHint: '⌘5', count: String(counts.skills) },
-    { id: 'agents', icon: 'smart_toy', label: 'Agents', keyHint: '⌘6', count: String(counts.agents) },
-    { id: 'commands', icon: 'terminal', label: 'Commands', keyHint: '⌘7', count: String(counts.commands) },
-    { id: 'hooks', icon: 'webhook', label: 'Hooks', keyHint: '⌘8', count: String(counts.hooks) }
-  ]
-  const connectItems: NavItem[] = [
-    { id: 'mcp', icon: 'dns', label: 'MCP servers', keyHint: '⌘9', count: String(counts.mcp) },
-    { id: 'plugins', icon: 'extension', label: 'Plugins', keyHint: '⇧⌘P', count: counts.plugins == null ? undefined : String(counts.plugins), title: counts.plugins == null ? undefined : `${counts.plugins} plugins turned on` }
-  ]
-  const configGroups = [instructionItems, extendItems, connectItems]
   const current: Page = active === 'session' ? 'sessions' : active
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('kokpit.configCollapsed') === '1')
-  const toggleConfig = () =>
-    setCollapsed((c) => {
-      localStorage.setItem('kokpit.configCollapsed', c ? '0' : '1')
-      return !c
-    })
-  const activeConfig = configGroups.flat().find((it) => it.id === current)
+  const workTabs = visibleWorkTabs(counts)
+  const workTarget = lastWorkPage(localStorage.getItem(WORK_KEY), workTabs)
+  const meeting = counts.meeting
+  const workTitle = [counts.prReviews ? `${counts.prReviews} waiting for your review` : '', meeting?.title ?? '', workTabs.map((t) => t.label).join(', ')].filter(Boolean).join(' · ')
+  const workItem: NavItem | null = workTarget
+    ? {
+        id: workTarget,
+        icon: 'work',
+        label: 'Workstation',
+        keyHint: '',
+        pill: meetingPill(meeting),
+        review: counts.prReviews,
+        title: workTitle
+      }
+    : null
+  const contextItem: NavItem = {
+    id: lastContextPage(localStorage.getItem(CONTEXT_KEY)),
+    icon: 'tune',
+    label: 'Context',
+    keyHint: '',
+    title: 'CLAUDE.md, Memory, Skills, Agents, Commands, Hooks, MCP servers and Plugins'
+  }
 
   return (
     <aside
@@ -268,39 +277,12 @@ export function Sidebar({
         {work.map((it) => (
           <Row key={it.id} item={it} active={current === it.id} onSelect={onSelect} />
         ))}
+        {workItem && <Row item={workItem} active={isWorkPage(current)} onSelect={onSelect} />}
       </div>
-      <button
-        onClick={toggleConfig}
-        aria-expanded={!collapsed}
-        aria-controls="sidebar-configure"
-        className="nav-section"
-        style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '16px 8px 6px', fontSize: 11, fontWeight: 500, color: 'var(--tx3)', textAlign: 'left', width: '100%' }}
-      >
-        <Icon name={collapsed ? 'chevron_right' : 'expand_more'} size={15} color="var(--tx3)" />
-        Configure
-      </button>
-      <div id="sidebar-configure" style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-        {collapsed
-          ? activeConfig && <Row item={activeConfig} active onSelect={onSelect} />
-          : configGroups.map((group, i) => (
-              <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 1, marginTop: i ? 8 : 0 }}>
-                {group.map((it) => (
-                  <Row key={it.id} item={it} active={current === it.id} onSelect={onSelect} />
-                ))}
-              </div>
-            ))}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 1, marginTop: 1 }}>
+        <Row item={contextItem} active={isContextPage(current)} onSelect={onSelect} />
       </div>
       <div style={{ flex: 1 }} />
-      <Row
-        item={{ id: 'connections', icon: 'cable', label: 'Connections', keyHint: '⌘0', warn: counts.connectionWarning }}
-        active={current === 'connections'}
-        onSelect={onSelect}
-      />
-      <Row
-        item={{ id: 'settings', icon: 'settings', label: 'Settings', keyHint: '⌘,' }}
-        active={current === 'settings'}
-        onSelect={onSelect}
-      />
       <div
         style={{
           display: 'flex',
@@ -328,6 +310,17 @@ export function Sidebar({
         </svg>
         <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, letterSpacing: '-.01em' }}>Kokpit</span>
         <KeepAwake />
+        <button
+          onClick={() => onSelect('settings')}
+          title={counts.connectionWarning ? 'Settings · a connection needs attention (⌘,)' : 'Settings (⌘,)'}
+          aria-label={counts.connectionWarning ? 'Settings, a connection needs attention' : 'Settings'}
+          aria-current={current === 'settings' ? 'page' : undefined}
+          className={current === 'settings' ? undefined : 'menu-item'}
+          style={{ position: 'relative', display: 'flex', borderRadius: 6, padding: 2, background: current === 'settings' ? 'var(--sel)' : undefined }}
+        >
+          <Icon name="settings" size={17} color={current === 'settings' ? 'var(--tx)' : 'var(--tx3)'} />
+          {counts.connectionWarning && <span style={{ position: 'absolute', top: 0, right: 0, width: 7, height: 7, borderRadius: '50%', background: 'var(--wait)', boxShadow: '0 0 0 2px var(--side)' }} />}
+        </button>
         <button
           onClick={onToggleTheme}
           title={`Theme: ${theme} · click to switch`}

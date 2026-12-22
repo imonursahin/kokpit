@@ -64,6 +64,8 @@ export type BackgroundTask = { id: string; kind: string; description: string; st
 
 export const claudeStillWorking = (background: BackgroundTask[] = []) => background.length > 0
 
+export type LimitInfo = { status: 'warning' | 'rejected'; type: string; utilization?: number; resetsAt?: number }
+
 export type LiveSession = {
   sessionId: string
   title?: string
@@ -75,6 +77,7 @@ export type LiveSession = {
   costUsd: number
   pending: PendingAsk[]
   lastError?: string
+  limit?: LimitInfo
   startedAt: string
   background?: BackgroundTask[]
   queue?: Record<string, string>

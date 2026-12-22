@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { DesktopServer, McpAddInput, McpServerInfo, McpStatus } from '@shared/mcp'
 import { Icon, PrimaryButton } from '@/components/primitives'
 import { TerminalModal } from '@/components/TerminalModal'
+import { Drawer } from '@/components/Drawer'
+import { filterCounts, filterServers, type McpFilter } from '@/data/mcpFilters'
 
 const MONO = "'Geist Mono',monospace"
-const COLS = 'minmax(0,1fr) 128px 96px 420px'
 
 const STATUS: Record<McpStatus, { label: string; color: string; bg: string; icon: string }> = {
   connected: { label: 'Connected', color: 'var(--ok)', bg: 'var(--ok-bg)', icon: 'check_circle' },
@@ -330,6 +331,83 @@ function AddDialog({ onCancel, onAdd }: { onCancel: () => void; onAdd: (input: M
   )
 }
 
+function ServerCard({ s, busy, onOpen }: { s: McpServerInfo; busy: boolean; onOpen: () => void }) {
+  const st = STATUS[s.status]
+  return (
+    <button
+      onClick={onOpen}
+      className="menu-item"
+      style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 14px 12px 18px', border: '1px solid var(--line)', borderRadius: 12, textAlign: 'left', background: 'var(--panel)', overflow: 'hidden', opacity: busy ? 0.6 : 1, cursor: 'pointer' }}
+    >
+      <span aria-hidden style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 4, background: st.color }} />
+      <span style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+        <span style={{ width: 28, height: 28, borderRadius: 8, background: st.bg, color: st.color, fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          {s.name.slice(0, 1).toUpperCase()}
+        </span>
+        <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span style={{ fontSize: 13.5, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.name}</span>
+          <span style={{ fontSize: 11.5, color: 'var(--tx3)' }}>{[SOURCE_LABEL[s.source] ?? SOURCE_LABEL[s.scope] ?? s.source, s.transport].filter(Boolean).join(' · ')}</span>
+        </span>
+      </span>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: st.color, fontWeight: 500 }}>
+          <Icon name={st.icon} size={14} color={st.color} />
+          {st.label}
+        </span>
+        <span style={{ flex: 1 }} />
+        {s.status === 'connected' && <span style={{ color: 'var(--tx3)' }}>{s.toolNames.length || s.tools} tool{(s.toolNames.length || s.tools) === 1 ? '' : 's'}</span>}
+      </span>
+      {s.error && <span style={{ fontSize: 11.5, color: 'var(--err)', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{s.error}</span>}
+    </button>
+  )
+}
+
+function ServerFacts({ s }: { s: McpServerInfo }) {
+  const rows: [string, string][] = [
+    ['Type', s.transport || 'unknown'],
+    [s.transport === 'stdio' ? 'Command' : 'URL', s.target],
+    ['Scope', s.scope],
+    ['Version', s.version]
+  ]
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {rows
+        .filter(([, v]) => v)
+        .map(([k, v]) => (
+          <div key={k} style={{ display: 'grid', gridTemplateColumns: '80px 1fr', gap: 10, fontSize: 12.5 }}>
+            <span style={{ color: 'var(--tx3)' }}>{k}</span>
+            <span className="selectable" style={{ font: `12px ${MONO}`, color: 'var(--tx)', overflowWrap: 'anywhere' }}>
+              {v}
+            </span>
+          </div>
+        ))}
+    </div>
+  )
+}
+
+function ServerTools({ names, connected }: { names: string[]; connected: boolean }) {
+  const [q, setQ] = useState('')
+  const shown = names.filter((n) => n.toLowerCase().includes(q.trim().toLowerCase()))
+  if (!connected) return <div style={{ fontSize: 12.5, color: 'var(--tx3)' }}>Tools show up once the server is connected.</div>
+  if (names.length === 0) return <div style={{ fontSize: 12.5, color: 'var(--tx3)' }}>This server did not list any tools.</div>
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--tx2)' }}>
+        Tools <span style={{ fontWeight: 400, color: 'var(--tx3)' }}>{names.length}</span>
+      </span>
+      {names.length > 10 && <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter tools" aria-label="Filter tools" style={{ height: 30, padding: '0 10px', border: '1px solid var(--line)', borderRadius: 7, background: 'var(--panel)', color: 'var(--tx)', fontSize: 12.5 }} />}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {shown.map((n) => (
+          <span key={n} className="selectable" style={{ height: 24, display: 'inline-flex', alignItems: 'center', padding: '0 9px', borderRadius: 6, background: 'var(--hover)', font: `12px ${MONO}` }}>
+            {n}
+          </span>
+        ))}
+        {shown.length === 0 && <span style={{ fontSize: 12.5, color: 'var(--tx3)' }}>No tool matches.</span>}
+      </div>
+    </div>
+  )
+}
+
 export function McpPage({ fileEditor }: { fileEditor: ReactNode }) {
   const api = window.kokpit
   const [tab, setTab] = useState<'servers' | 'file'>('servers')
@@ -341,7 +419,9 @@ export function McpPage({ fileEditor }: { fileEditor: ReactNode }) {
   const [removing, setRemoving] = useState<McpServerInfo | null>(null)
   const [adding, setAdding] = useState(false)
   const [importing, setImporting] = useState(false)
-  const [open, setOpen] = useState<string | null>(null)
+  const [detail, setDetail] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<McpFilter>('all')
   const [loginFor, setLoginFor] = useState<string | null>(null)
   const startLogin = useCallback(
     (cols: number, rows: number) => (loginFor && api ? api.terminal.mcpLogin(loginFor, cols, rows) : Promise.reject(new Error('Not available'))),
@@ -395,6 +475,16 @@ export function McpPage({ fileEditor }: { fileEditor: ReactNode }) {
   }
 
   const connected = servers?.filter((s) => s.status === 'connected').length ?? 0
+  const counts = filterCounts(servers ?? [])
+  const visible = filterServers(servers ?? [], filter, query)
+  const detailServer = servers?.find((s) => `${s.source}:${s.name}` === detail) ?? null
+  const FILTERS: [McpFilter, string][] = [
+    ['all', 'All'],
+    ['attention', 'Needs attention'],
+    ['user', 'Yours'],
+    ['plugin', 'Plugins'],
+    ['claudeai', 'claude.ai']
+  ]
 
   return (
     <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--panel)' }}>
@@ -457,109 +547,94 @@ export function McpPage({ fileEditor }: { fileEditor: ReactNode }) {
           <div style={{ height: 2, background: loading ? 'var(--run-bg)' : 'transparent', position: 'relative', overflow: 'hidden' }}>
             {loading && <div className="kokpit-progress" />}
           </div>
-          {msg && <div style={{ padding: '10px 28px', fontSize: 12.5, color: msg.tone === 'err' ? 'var(--err)' : 'var(--ok)' }}>{msg.text}</div>}
+          {msg && <div className="selectable" style={{ padding: '10px 28px', fontSize: 12.5, color: msg.tone === 'err' ? 'var(--err)' : 'var(--ok)' }}>{msg.text}</div>}
           {error && <div style={{ padding: '14px 28px', fontSize: 12.5, color: 'var(--err)' }}>{error}</div>}
           {!servers && !error && <div style={{ padding: '14px 28px', fontSize: 12.5, color: 'var(--tx3)' }}>Checking servers… this starts Claude briefly and takes a few seconds.</div>}
           {servers && (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: COLS,
-                columnGap: 16,
-                padding: '8px 28px',
-                fontSize: 11.5,
-                color: 'var(--tx3)',
-                borderBottom: '1px solid var(--line)'
-              }}
-            >
-              <span>Server</span>
-              <span>Status</span>
-              <span>Source</span>
-              <span style={{ textAlign: 'right' }}>Actions</span>
-            </div>
-          )}
-          {servers?.map((s) => (
-            <div key={`${s.source}:${s.name}`}>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: COLS,
-                columnGap: 16,
-                alignItems: 'center',
-                padding: '12px 28px',
-                borderBottom: '1px solid var(--line-soft)',
-                opacity: busy === s.name ? 0.6 : 1
-              }}
-            >
-              <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span style={{ fontWeight: 500, fontSize: 13.5 }}>{s.name}</span>
-                <span className="selectable" style={{ font: `11.5px ${MONO}`, color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {[s.transport, s.target].filter(Boolean).join(' · ')}
-                </span>
-                {s.status === 'connected' && s.toolNames.length > 0 && (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '14px 28px 4px', flexWrap: 'wrap' }}>
+                <div style={{ position: 'relative' }}>
+                  <Icon name="search" size={16} color="var(--tx3)" style={{ position: 'absolute', left: 10, top: 8 }} />
+                  <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search servers or tools" aria-label="Search servers or tools" style={{ height: 32, width: 260, padding: '0 10px 0 32px', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--panel)', color: 'var(--tx)', fontSize: 13 }} />
+                </div>
+                {FILTERS.map(([id, label]) => (
                   <button
-                    onClick={() => setOpen(open === `${s.source}:${s.name}` ? null : `${s.source}:${s.name}`)}
-                    aria-expanded={open === `${s.source}:${s.name}`}
-                    style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 12, color: 'var(--tx2)' }}
+                    key={id}
+                    onClick={() => setFilter(id)}
+                    aria-pressed={filter === id}
+                    style={{ height: 28, padding: '0 11px', borderRadius: 14, border: '1px solid var(--line)', fontSize: 12.5, fontWeight: filter === id ? 500 : 400, background: filter === id ? 'var(--tx)' : 'transparent', color: filter === id ? 'var(--panel)' : 'var(--tx2)', cursor: 'pointer' }}
                   >
-                    <Icon name={open === `${s.source}:${s.name}` ? 'expand_more' : 'chevron_right'} size={16} color="var(--tx3)" />
-                    {s.toolNames.length} tool{s.toolNames.length === 1 ? '' : 's'}
+                    {label} <span style={{ opacity: 0.6 }}>{counts[id]}</span>
                   </button>
-                )}
-                {s.error && <span style={{ fontSize: 12, color: 'var(--err)' }}>{s.error}</span>}
-              </div>
-              <div>
-                <Chip status={s.status} />
-              </div>
-              <span style={{ fontSize: 12, color: 'var(--tx2)' }}>{SOURCE_LABEL[s.source] ?? SOURCE_LABEL[s.scope] ?? s.source}</span>
-              <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', minWidth: 0 }}>
-                <Action busy={busy === s.name} title="Reconnect it in every running Kokpit session, for example after updating it" onClick={() => reconnect(s.name)}>
-                  Reconnect
-                </Action>
-                {s.canLogin && (
-                  <Action
-                    busy={busy === s.name}
-                    onClick={() => {
-                      setMsg(null)
-                      setLoginFor(s.name)
-                    }}
-                  >
-                    {s.status === 'needs-auth' ? 'Log in' : 'Re-authenticate'}
-                  </Action>
-                )}
-                {s.canLogin && s.status === 'connected' && (
-                  <Action busy={busy === s.name} onClick={() => act(s.name, () => api!.mcp.logout(s.name), `${s.name}: logged out`)}>
-                    Log out
-                  </Action>
-                )}
-                {s.removable ? (
-                  <Action danger busy={busy === s.name} onClick={() => setRemoving(s)}>
-                    Remove
-                  </Action>
-                ) : (
-                  <span
-                    title={s.source === 'claudeai' ? 'Connect and disconnect it on claude.ai' : 'Managed by a plugin or your organisation'}
-                    style={{ fontSize: 12, color: 'var(--tx3)', alignSelf: 'center', whiteSpace: 'nowrap' }}
-                  >
-                    {s.source === 'claudeai' ? 'Managed on claude.ai' : 'Managed by plugin'}
-                  </span>
-                )}
-              </div>
-            </div>
-            {open === `${s.source}:${s.name}` && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '0 28px 14px 28px', borderBottom: '1px solid var(--line-soft)' }}>
-                {s.toolNames.map((t) => (
-                  <span key={t} className="selectable" style={{ height: 24, display: 'inline-flex', alignItems: 'center', padding: '0 9px', borderRadius: 6, background: 'var(--hover)', font: `12px ${MONO}` }}>
-                    {t}
-                  </span>
                 ))}
               </div>
-            )}
-            </div>
-          ))}
+              {visible.length === 0 ? (
+                <div style={{ padding: '24px 28px', fontSize: 12.5, color: 'var(--tx3)' }}>{servers.length === 0 ? 'No MCP servers yet. Add one or import from Claude Desktop.' : 'No server matches.'}</div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 12, padding: '12px 28px 28px' }}>
+                  {visible.map((s) => (
+                    <ServerCard key={`${s.source}:${s.name}`} s={s} busy={busy === s.name} onOpen={() => setDetail(`${s.source}:${s.name}`)} />
+                  ))}
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
 
+      {detailServer && (
+        <Drawer
+          title={detailServer.name}
+          badge={<Chip status={detailServer.status} />}
+          subtitle={[SOURCE_LABEL[detailServer.source] ?? SOURCE_LABEL[detailServer.scope] ?? detailServer.source, detailServer.transport].filter(Boolean).join(' · ')}
+          onClose={() => setDetail(null)}
+          footer={
+            <>
+              <Action busy={busy === detailServer.name} title="Reconnect it in every running Kokpit session" onClick={() => reconnect(detailServer.name)}>
+                Reconnect
+              </Action>
+              {detailServer.canLogin && (
+                <Action
+                  busy={busy === detailServer.name}
+                  onClick={() => {
+                    setMsg(null)
+                    setLoginFor(detailServer.name)
+                    setDetail(null)
+                  }}
+                >
+                  {detailServer.status === 'needs-auth' ? 'Log in' : 'Re-authenticate'}
+                </Action>
+              )}
+              {detailServer.canLogin && detailServer.status === 'connected' && (
+                <Action busy={busy === detailServer.name} onClick={() => act(detailServer.name, () => api!.mcp.logout(detailServer.name), `${detailServer.name}: logged out`)}>
+                  Log out
+                </Action>
+              )}
+              {detailServer.removable && (
+                <Action
+                  danger
+                  busy={busy === detailServer.name}
+                  onClick={() => {
+                    setRemoving(detailServer)
+                    setDetail(null)
+                  }}
+                >
+                  Remove
+                </Action>
+              )}
+            </>
+          }
+        >
+          {detailServer.error && <div className="selectable" style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--err)' }}>{detailServer.error}</div>}
+          <ServerFacts s={detailServer} />
+          <ServerTools names={detailServer.toolNames} connected={detailServer.status === 'connected'} />
+          {!detailServer.removable && (
+            <div style={{ fontSize: 12.5, color: 'var(--tx3)' }}>
+              {detailServer.source === 'claudeai' ? 'Connect and disconnect this server on claude.ai.' : 'A plugin or your organisation manages this server. Change it there.'}
+            </div>
+          )}
+        </Drawer>
+      )}
       {removing && (
         <Confirm
           title={`Remove ${removing.name}?`}

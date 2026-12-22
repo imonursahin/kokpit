@@ -1,3 +1,4 @@
+import { toLimit } from './rateLimit'
 import { randomUUID } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import {
@@ -385,6 +386,12 @@ export class Runner {
           const cause = msg.error_status ? `API error ${msg.error_status}` : 'Connection error'
           l.info.activity = { kind: 'retry', detail: `${cause} · attempt ${msg.attempt}/${msg.max_retries} in ${Math.max(1, Math.round(msg.retry_delay_ms / 1000))}s` }
           this.publish(l)
+        } else if ((msg as { type: string }).type === 'rate_limit_event') {
+          const next = toLimit((msg as unknown as { rate_limit_info?: unknown }).rate_limit_info)
+          if (next !== null) {
+            l.info.limit = next
+            this.publish(l)
+          }
         } else if (msg.type === 'system' && msg.subtype === 'background_tasks_changed') {
           syncTasks(l.tasks, msg.tasks)
           this.publish(l)

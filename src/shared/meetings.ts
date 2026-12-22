@@ -1,6 +1,6 @@
 import type { CalendarEvent } from './integrations'
 
-export type MeetingState = { state: 'live' | 'soon'; title: string }
+export type MeetingState = { state: 'live' | 'soon'; title: string; minutes: number }
 
 const timed = (events: CalendarEvent[]) => events.filter((e) => !e.allDay && e.response !== 'declined')
 
@@ -32,5 +32,5 @@ export function menuBarMeeting(events: CalendarEvent[], nowMs: number, reminderM
 export function meetingState(events: CalendarEvent[], nowMs: number, reminderMinutes: number): MeetingState | undefined {
   const m = menuBarMeeting(events, nowMs, reminderMinutes)
   if (!m?.alert) return undefined
-  return m.live ? { state: 'live', title: `In a meeting · ${m.event.title}` } : { state: 'soon', title: `${m.event.title} starts in ${m.minutes} min` }
+  return m.live ? { state: 'live', title: `In a meeting · ${m.event.title}`, minutes: 0 } : { state: 'soon', title: `${m.event.title} starts in ${m.minutes} min`, minutes: m.minutes }
 }

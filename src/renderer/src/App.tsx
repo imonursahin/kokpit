@@ -7,7 +7,6 @@ import { SearchPalette } from '@/components/SearchPalette'
 import { SessionsPage } from '@/pages/SessionsPage'
 import { JiraPage } from '@/pages/JiraPage'
 import { OverviewPage } from '@/pages/OverviewPage'
-import { ConnectionsPage } from '@/pages/ConnectionsPage'
 import { RealSessionDetailPage, SessionDetailPage } from '@/pages/SessionDetailPage'
 import { useSessionDetail } from '@/data/useSessionDetail'
 import { LibraryPage } from '@/pages/LibraryPage'
@@ -23,9 +22,13 @@ import { useTheme } from '@/data/theme'
 import { useRunner } from '@/data/useRunner'
 import { movePin, moveTags } from '@/data/replaced'
 import { useConfigCounts } from '@/data/useCounts'
-import { openAboutSettings } from '@/data/useUpdate'
+import { openAboutSettings, openSettingsSection } from '@/data/useUpdate'
 import { useModels } from '@/data/useModels'
 import { NewSessionDialog } from '@/components/NewSessionDialog'
+import { ContextTabs } from '@/components/ContextTabs'
+import { WorkTabs } from '@/components/WorkTabs'
+import { WORK_KEY, isWorkPage } from '@/data/workTabs'
+import { CONTEXT_KEY, isContextPage } from '@/data/contextTabs'
 import type { SearchResult } from '@/mock/search'
 
 const PAGE_KEYS: Record<string, Page> = {
@@ -38,11 +41,10 @@ const PAGE_KEYS: Record<string, Page> = {
   '7': 'commands',
   '8': 'hooks',
   '9': 'mcp',
-  '0': 'connections',
   ',': 'settings'
 }
 
-const SHIFT_PAGE_KEYS: Record<string, Page> = { m: 'memory', p: 'plugins' }
+const SHIFT_PAGE_KEYS: Record<string, Page> = { m: 'memory', p: 'plugins', c: 'calendar' }
 
 function Placeholder({ title }: { title: string }) {
   return (
@@ -125,6 +127,13 @@ export function App() {
         setSearchOpen(false)
         setLibSelect(null)
         setPage(shifted)
+        return
+      }
+      if (e.key === '0') {
+        e.preventDefault()
+        setSearchOpen(false)
+        setLibSelect(null)
+        openSettingsSection('connections', setPage)
         return
       }
       const target = PAGE_KEYS[e.key]
@@ -309,10 +318,7 @@ export function App() {
       )
       break
     case 'jira':
-      main = <JiraPage sessions={visible} onOpenSession={open} onNewSession={(key) => setNewSession({ jiraKey: key })} onConnect={() => setPage('connections')} />
-      break
-    case 'connections':
-      main = <ConnectionsPage />
+      main = <JiraPage sessions={visible} onOpenSession={open} onNewSession={(key) => setNewSession({ jiraKey: key })} onConnect={() => openSettingsSection('connections', setPage)} />
       break
     case 'settings':
       main = <SettingsPage theme={theme} onTheme={setTheme} settings={settings} onSettings={updateSettings} />
@@ -322,7 +328,7 @@ export function App() {
         <PullRequestsPage
           items={items}
           onOpenSession={open}
-          onConnect={() => setPage('connections')}
+          onConnect={() => openSettingsSection('connections', setPage)}
           refreshMinutes={settings?.githubRefreshMinutes ?? 1}
           includeDraftReviews={settings?.includeDraftReviews ?? true}
         />
@@ -331,7 +337,7 @@ export function App() {
       )
       break
     case 'calendar':
-      main = <CalendarPage onConnect={() => setPage('connections')} />
+      main = <CalendarPage onConnect={() => openSettingsSection('connections', setPage)} />
       break
     case 'instructions':
     case 'skills':
@@ -501,21 +507,34 @@ export function App() {
       main = <Placeholder title={page} />
   }
 
+  const selectPage = (p: Page) => {
+    setSearchOpen(false)
+    setLibSelect(null)
+    setPage(p)
+  }
+  useEffect(() => {
+    if (isContextPage(page)) localStorage.setItem(CONTEXT_KEY, page)
+    if (isWorkPage(page)) localStorage.setItem(WORK_KEY, page)
+  }, [page])
+
   return (
     <div style={{ display: 'flex', height: '100%', background: 'var(--panel)', color: 'var(--tx)', fontSize: 13, position: 'relative' }}>
       <Sidebar
         active={page}
         counts={counts}
-        onSelect={(p) => {
-          setSearchOpen(false)
-          setLibSelect(null)
-          setPage(p)
-        }}
+        onSelect={selectPage}
         onSearch={() => setSearchOpen(true)}
         theme={theme}
         onToggleTheme={toggleTheme}
       />
-      {main}
+      {isContextPage(page) || isWorkPage(page) ? (
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+          {isContextPage(page) ? <ContextTabs active={page} counts={counts} onSelect={selectPage} /> : <WorkTabs active={page} counts={counts} onSelect={selectPage} />}
+          <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>{main}</div>
+        </div>
+      ) : (
+        main
+      )}
       {newSession && (
         <NewSessionDialog
           jiraKey={newSession.jiraKey}

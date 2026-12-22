@@ -5,8 +5,10 @@ import { Icon } from '@/components/primitives'
 import { Action, Confirm } from './McpPage'
 import { PLUGINS_CHANGED } from '@/data/useCounts'
 import { DiscoverPanel, MarketplacesPanel } from './PluginsDiscover'
+import { Drawer } from '@/components/Drawer'
 
 type Tab = 'installed' | 'discover' | 'marketplaces'
+type PluginView = 'all' | 'active' | 'inactive' | 'update'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'installed', label: 'Installed' },
   { id: 'discover', label: 'Discover' },
@@ -200,6 +202,7 @@ export function PluginsPage() {
   const [removing, setRemoving] = useState<{ plugin: PluginInfo; install: PluginInstall } | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [tab, setTab] = useState<Tab>('installed')
+  const [view, setView] = useState<PluginView>('all')
   const [catalogVersion, setCatalogVersion] = useState(0)
   const request = useRef(0)
   const [updates, setUpdates] = useState<PluginUpdates | null>(null)
@@ -254,12 +257,21 @@ export function PluginsPage() {
   }
 
   const sorted = useMemo(() => [...(plugins ?? [])].sort((a, b) => a.name.localeCompare(b.name) || a.marketplace.localeCompare(b.marketplace)), [plugins])
-  const shown = useMemo(() => {
+  const searched = useMemo(() => {
     const q = filter.trim().toLowerCase()
-    return splitActive(q ? sorted.filter((p) => p.id.toLowerCase().includes(q)) : sorted)
+    return q ? sorted.filter((p) => p.id.toLowerCase().includes(q)) : sorted
   }, [sorted, filter])
-  const sel = sorted.find((p) => p.id === selected) ?? shown.active[0] ?? shown.inactive[0]
-  const none = !shown.active.length && !shown.inactive.length
+  const hasUpdate = (p: PluginInfo) => p.installs.some((i) => updateOf(p, i)?.state === 'outdated')
+  const split = splitActive(searched)
+  const viewCounts: Record<PluginView, number> = { all: searched.length, active: split.active.length, inactive: split.inactive.length, update: searched.filter(hasUpdate).length }
+  const visible = view === 'active' ? split.active : view === 'inactive' ? split.inactive : view === 'update' ? searched.filter(hasUpdate) : searched
+  const sel = selected ? sorted.find((p) => p.id === selected) : undefined
+  const VIEWS: [PluginView, string][] = [
+    ['all', 'All'],
+    ['active', 'Active'],
+    ['inactive', 'Inactive'],
+    ['update', 'Update available']
+  ]
 
   const tabs = (
     <div className="drag" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '18px 28px 0', flexShrink: 0, background: 'var(--panel)' }}>
@@ -301,10 +313,26 @@ export function PluginsPage() {
   return (
     <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--panel)' }}>
       {tabs}
-      <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-      <section style={{ width: 360, flexShrink: 0, borderRight: '1px solid var(--line)', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
-        <div className="drag" style={{ padding: '22px 16px 10px 20px', display: 'flex', alignItems: 'center', gap: 10 }}>
+      <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '14px 28px 4px', flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative' }}>
+            <Icon name="search" size={16} color="var(--tx3)" style={{ position: 'absolute', left: 10, top: 8 }} />
+            <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search installed plugins" aria-label="Search installed plugins" style={{ height: 32, width: 260, padding: '0 10px 0 32px', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--panel)', color: 'var(--tx)', fontSize: 13 }} />
+          </div>
+          {VIEWS.map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setView(id)}
+              aria-pressed={view === id}
+              style={{ height: 28, padding: '0 11px', borderRadius: 14, border: '1px solid var(--line)', fontSize: 12.5, fontWeight: view === id ? 500 : 400, background: view === id ? 'var(--tx)' : 'transparent', color: view === id ? 'var(--panel)' : 'var(--tx2)', cursor: 'pointer' }}
+            >
+              {label} <span style={{ opacity: 0.6 }}>{viewCounts[id]}</span>
+            </button>
+          ))}
           <span style={{ flex: 1 }} />
+          <span style={{ fontSize: 12, color: updates?.refreshError ? 'var(--err)' : 'var(--tx3)' }}>
+            {checking ? 'Checking for updates…' : updates?.refreshError ? `Could not refresh marketplaces: ${updates.refreshError}` : updates ? `checked ${relativeTime(updates.checkedAt, Date.now())}` : ''}
+          </span>
           <button
             aria-label="Refresh"
             title="Refresh"
@@ -318,87 +346,64 @@ export function PluginsPage() {
             <Icon name="refresh" size={17} color={loading ? 'var(--run)' : 'var(--tx2)'} style={loading ? { animation: 'dcspin .9s linear infinite' } : undefined} />
           </button>
         </div>
-        <div style={{ padding: '0 20px 8px', fontSize: 12, color: updates?.refreshError ? 'var(--err)' : 'var(--tx3)' }}>
-          {checking
-            ? 'Checking marketplaces for updates… this can take a minute'
-            : updates?.refreshError
-              ? `Could not refresh marketplaces: ${updates.refreshError}`
-              : updates
-                ? `${new Set(updates.items.filter((u) => u.state === 'outdated').map((u) => u.id)).size} with an update · checked ${relativeTime(updates.checkedAt, Date.now())}`
-                : ''}
-        </div>
-        <div style={{ padding: '0 16px 10px 20px' }}>
-          <input
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder="Filter by name"
-            aria-label="Filter plugins"
-            style={{ width: '100%', boxSizing: 'border-box', height: 30, padding: '0 10px', border: '1px solid var(--line)', borderRadius: 7, background: 'var(--panel)', color: 'var(--tx)', fontSize: 12.5 }}
-          />
-        </div>
-        <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: '0 10px 12px', display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {error && (
-            <div className="selectable" style={{ padding: '8px 10px', fontSize: 12.5, color: 'var(--err)' }}>
-              {error}
-            </div>
-          )}
-          {!plugins && !error && <div style={{ padding: '8px 10px', fontSize: 12.5, color: 'var(--tx3)' }}>Reading plugins…</div>}
-          {plugins && none && <div style={{ padding: '8px 10px', fontSize: 12.5, color: 'var(--tx3)' }}>{filter ? 'No plugin matches the filter.' : 'No plugins installed.'}</div>}
-          {(
-            [
-              ['Active', shown.active],
-              ['Inactive', shown.inactive]
-            ] as const
-          ).map(([label, list]) =>
-            list.length ? (
-              <div key={label} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px 6px', fontSize: 11.5, fontWeight: 600, color: 'var(--tx3)' }}>
-                  {label} · {list.length}
-                  <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
-                </div>
-                {list.map((p) => {
-                  const s = onSummary(p)
-                  const on = p.id === sel?.id
-                  return (
-                    <button
-                      key={p.id}
-                      className="menu-item"
-                      onClick={() => {
-                        if (p.id !== sel?.id) setMsg(null)
-                        setSelected(p.id)
-                      }}
-                      style={{ flexShrink: 0, padding: '9px 12px', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', ...(on ? { background: 'var(--panel)', boxShadow: '0 0 0 1px var(--line)' } : {}) }}
-                    >
-                      <span title={s.text} style={{ width: 8, height: 8, borderRadius: '50%', background: DOT[s.tone], flexShrink: 0 }} />
-                      <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</span>
-                      {p.installs.some((i) => updateOf(p, i)?.state === 'outdated') && (
-                        <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--run)', background: 'var(--run-bg)', borderRadius: 9, padding: '1px 7px' }}>Update</span>
-                      )}
-                      <span style={{ fontSize: 12, color: 'var(--tx3)', whiteSpace: 'nowrap' }}>{s.text}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            ) : null
-          )}
-        </div>
-      </section>
-
-      <section style={{ flex: 1, minWidth: 0, overflow: 'auto', padding: '26px 32px' }}>
         {msg && (
-          <div className="selectable" style={{ marginBottom: 16, fontSize: 12.5, color: msg.tone === 'err' ? 'var(--err)' : 'var(--ok)' }}>
+          <div className="selectable" style={{ padding: '8px 28px 0', fontSize: 12.5, color: msg.tone === 'err' ? 'var(--err)' : 'var(--ok)' }}>
             {msg.text}
           </div>
         )}
-        {sel && (
-          <div key={sel.id} style={{ display: 'flex', flexDirection: 'column', gap: 22, maxWidth: 760 }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 20, fontWeight: 600, letterSpacing: '-.01em' }}>{sel.name}</span>
-              <span className="selectable" style={{ fontSize: 12.5, color: 'var(--tx3)' }}>
-                from {sel.marketplace} · {[...new Set(sel.installs.map((i) => i.version).filter(Boolean))].join(', ') || 'no version'}
-              </span>
-            </div>
+        {error && (
+          <div className="selectable" style={{ padding: '12px 28px', fontSize: 12.5, color: 'var(--err)' }}>
+            {error}
+          </div>
+        )}
+        {!plugins && !error && <div style={{ padding: '12px 28px', fontSize: 12.5, color: 'var(--tx3)' }}>Reading plugins…</div>}
+        {plugins && visible.length === 0 && <div style={{ padding: '16px 28px', fontSize: 12.5, color: 'var(--tx3)' }}>{plugins.length === 0 ? 'No plugins installed. Find some in Discover.' : 'No plugin matches.'}</div>}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 12, padding: '12px 28px 28px' }}>
+          {visible.map((p) => {
+            const s = onSummary(p)
+            const outdated = p.installs.some((i) => updateOf(p, i)?.state === 'outdated')
+            return (
+              <button
+                key={p.id}
+                className="menu-item"
+                onClick={() => {
+                  setMsg(null)
+                  setSelected(p.id)
+                }}
+                style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 14px 12px 18px', border: '1px solid var(--line)', borderRadius: 12, textAlign: 'left', background: 'var(--panel)', overflow: 'hidden', cursor: 'pointer' }}
+              >
+                <span aria-hidden style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 4, background: DOT[s.tone] }} />
+                <span style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  <span style={{ width: 28, height: 28, borderRadius: 8, background: 'var(--hover)', fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{p.name.slice(0, 1).toUpperCase()}</span>
+                  <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span style={{ fontSize: 13.5, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</span>
+                    <span style={{ fontSize: 11.5, color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.marketplace}</span>
+                  </span>
+                </span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+                  <span style={{ color: s.tone === 'off' ? 'var(--tx3)' : 'var(--tx2)', fontWeight: 500 }}>{s.text}</span>
+                  <span style={{ flex: 1 }} />
+                  {outdated && <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--run)', background: 'var(--run-bg)', borderRadius: 9, padding: '1px 7px' }}>Update</span>}
+                  <span style={{ color: 'var(--tx3)' }}>{[...new Set(p.installs.map((i) => i.version).filter(Boolean))][0] ?? ''}</span>
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
 
+      {sel && (
+        <Drawer
+          title={sel.name}
+          subtitle={`from ${sel.marketplace} · ${[...new Set(sel.installs.map((i) => i.version).filter(Boolean))].join(', ') || 'no version'}`}
+          onClose={() => setSelected(null)}
+          width={520}
+        >
+          {msg && (
+            <div className="selectable" style={{ fontSize: 12.5, color: msg.tone === 'err' ? 'var(--err)' : 'var(--ok)' }}>
+              {msg.text}
+            </div>
+          )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--tx2)' }}>Installed in</span>
               <div style={{ border: '1px solid var(--line)', borderRadius: 10, overflow: 'hidden' }}>
@@ -408,7 +413,7 @@ export function PluginsPage() {
                   return (
                     <div
                       key={key}
-                      style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', borderTop: n ? '1px solid var(--line-soft)' : 'none', opacity: busy === key ? 0.55 : 1 }}
+                      style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 14px', borderTop: n ? '1px solid var(--line-soft)' : 'none', opacity: busy === key ? 0.55 : 1 }}
                     >
                       <span style={{ width: 8, height: 8, borderRadius: '50%', background: i.enabled ? 'var(--ok)' : 'var(--line)', flexShrink: 0 }} />
                       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -446,10 +451,8 @@ export function PluginsPage() {
             </div>
 
             <Settings id={sel.id} />
-          </div>
-        )}
-      </section>
-      </div>
+        </Drawer>
+      )}
 
       {removing && (
         <Confirm
