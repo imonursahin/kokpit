@@ -6,8 +6,8 @@ import type { SearchResponse } from '../shared/search'
 import type { AppInfo, DoctorCheck, KokpitSettings, PlanUsage, UpdateStatus } from '../shared/settings'
 import type { TrayState, TrayTarget } from '../shared/tray'
 import type { RemoteSession } from '../shared/remote'
-import type { PluginAction, PluginInfo, PluginScope, PluginUpdates } from '../shared/plugins'
-import type { McpAddInput, McpServerInfo } from '../shared/mcp'
+import type { AvailablePlugin, MarketplaceInfo, PluginAction, PluginOption, PluginInfo, PluginScope, PluginUpdates } from '../shared/plugins'
+import type { DesktopServer, McpAddInput, McpServerInfo } from '../shared/mcp'
 import type { DetailFile, SessionDetailData, SubagentDetail, WorkflowRun } from '../shared/sessionDetail'
 import type { SessionIndexItem } from '../shared/sessionIndex'
 
@@ -97,13 +97,23 @@ const api = {
     remove: (name: string, scope: string, transport?: string): Promise<string> => ipcRenderer.invoke('mcp:remove', name, scope, transport),
     logout: (name: string): Promise<string> => ipcRenderer.invoke('mcp:logout', name),
     reconnect: (name: string): Promise<{ sessions: number; failed: string[] }> => ipcRenderer.invoke('mcp:reconnect', name),
-    add: (input: McpAddInput): Promise<string> => ipcRenderer.invoke('mcp:add', input)
+    add: (input: McpAddInput): Promise<string> => ipcRenderer.invoke('mcp:add', input),
+    desktopServers: (): Promise<DesktopServer[]> => ipcRenderer.invoke('mcp:desktopServers'),
+    importDesktop: (names: string[]): Promise<string> => ipcRenderer.invoke('mcp:importDesktop', names)
   },
   plugins: {
     list: (): Promise<PluginInfo[]> => ipcRenderer.invoke('plugins:list'),
     details: (id: string): Promise<string> => ipcRenderer.invoke('plugins:details', id),
     updates: (force?: boolean): Promise<PluginUpdates> => ipcRenderer.invoke('plugins:updates', force === true),
-    act: (action: PluginAction, id: string, scope: PluginScope, projectPath: string): Promise<string> => ipcRenderer.invoke('plugins:act', action, id, scope, projectPath)
+    act: (action: PluginAction, id: string, scope: PluginScope, projectPath: string): Promise<string> => ipcRenderer.invoke('plugins:act', action, id, scope, projectPath),
+    available: (): Promise<AvailablePlugin[]> => ipcRenderer.invoke('plugins:available'),
+    install: (id: string, scope: PluginScope, projectPath: string): Promise<string> => ipcRenderer.invoke('plugins:install', id, scope, projectPath),
+    options: (id: string): Promise<PluginOption[]> => ipcRenderer.invoke('plugins:options', id),
+    saveOptions: (id: string, values: Record<string, string>): Promise<string> => ipcRenderer.invoke('plugins:saveOptions', id, values),
+    marketplaces: (): Promise<MarketplaceInfo[]> => ipcRenderer.invoke('plugins:marketplaces'),
+    addMarketplace: (source: string): Promise<string> => ipcRenderer.invoke('plugins:marketplaceAdd', source),
+    removeMarketplace: (name: string): Promise<string> => ipcRenderer.invoke('plugins:marketplaceRemove', name),
+    updateMarketplace: (name?: string): Promise<string> => ipcRenderer.invoke('plugins:marketplaceUpdate', name)
   },
   revertFile: (sessionId: string, path: string): Promise<'restored' | 'trashed'> => ipcRenderer.invoke('changes:revert', sessionId, path),
   workingTreeDiff: (cwd: string): Promise<DetailFile[]> => ipcRenderer.invoke('changes:diff', cwd),

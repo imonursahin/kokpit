@@ -24,6 +24,7 @@ import { fileDropProps } from '@/data/dropPaths'
 import { useRemoteSessions } from '@/data/useRemote'
 import { PhoneBanner, PhoneLink } from '@/components/PhoneLink'
 import { TerminalModal, TerminalView } from '@/components/TerminalModal'
+import { ActivityPanel } from '@/components/ActivityPanel'
 import type { RemoteSession } from '@shared/remote'
 import {
   DIFF_FILES,
@@ -60,7 +61,8 @@ const PRE: CSSProperties = {
 const TABS: { id: RightTab; label: string; key: string; code: string }[] = [
   { id: 'changes', label: 'Changes', key: '⌥1', code: 'Digit1' },
   { id: 'plan', label: 'Plan', key: '⌥2', code: 'Digit2' },
-  { id: 'terminal', label: 'Terminal', key: '⌥3', code: 'Digit3' }
+  { id: 'terminal', label: 'Terminal', key: '⌥3', code: 'Digit3' },
+  { id: 'activity', label: 'Activity', key: '⌥4', code: 'Digit4' }
 ]
 
 const LINE_BG = { '+': 'var(--add-bg)', '-': 'var(--del-bg)', '@': 'var(--hover)', ' ': 'transparent' } as const
@@ -3156,6 +3158,7 @@ function Detail({
               ) : (
                 <EmptyPanel text="No plan in this session" />
               ))}
+            {tab === 'activity' && <ActivityPanel turns={data.turns} onLoadEarlier={onLoadEarlier} />}
             {shellSeen && (
               <div style={{ display: tab === 'terminal' ? 'flex' : 'none', flex: 1, minHeight: 0 }}>
                 <ShellPanel start={onOpenShell} />

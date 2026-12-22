@@ -5,6 +5,12 @@ export type SlashCommand = { name: string; desc: string; hint: string }
 
 const MONO = "'Geist Mono',monospace"
 
+const UNAVAILABLE = new Set(['fast', 'focus', 'usage-credits', 'extra-usage', 'agents', 'heapdump', 'ultrareview', '__remote-workflow', 'workflow-launch-exec'])
+
+export function usableCommands<T extends { name: string }>(list: T[]): T[] {
+  return list.filter((c) => !UNAVAILABLE.has(c.name))
+}
+
 const KOKPIT_COMMANDS: SlashCommand[] = [
   { name: 'btw', desc: 'Ask a side question without adding it to the conversation', hint: '<question>' },
   { name: 'branch', desc: 'Copy this conversation into a new session and open it', hint: '[name]' },
@@ -41,7 +47,7 @@ export function useSlashCommands(
         ) ?? Promise.resolve([])
     const fromClaude = cwd ? window.kokpit?.runner.commands(cwd) : undefined
     void (fromClaude ?? Promise.resolve([]))
-      .then((list) => (list.length ? list.map((c) => ({ name: c.name, desc: c.description, hint: c.argumentHint })) : fromLibrary()))
+      .then((list) => (list.length ? usableCommands(list).map((c) => ({ name: c.name, desc: c.description, hint: c.argumentHint })) : fromLibrary()))
       .catch(() => fromLibrary())
       .then((list) => alive && setCommands(inSession ? [...KOKPIT_COMMANDS, ...list.filter((c) => !KOKPIT_COMMANDS.some((k) => k.name === c.name))] : list))
       .catch(() => alive && setCommands([]))

@@ -1,8 +1,10 @@
 import { execFile } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { McpAddInput, McpServerInfo, McpStatus } from '../shared/mcp'
+import type { DesktopServer, McpAddInput, McpServerInfo, McpStatus } from '../shared/mcp'
 
 const run = promisify(execFile)
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/
@@ -45,7 +47,8 @@ export function toInfo(raw: unknown): McpServerInfo | null {
     tools,
     version: str(serverInfo['version']),
     removable: EDITABLE_SCOPES.has(source) || EDITABLE_SCOPES.has(scope),
-    canLogin: (transport === 'http' || transport === 'sse') && source !== 'claudeai' && scope !== 'claudeai'
+    canLogin: (transport === 'http' || transport === 'sse') && source !== 'claudeai' && scope !== 'claudeai',
+    toolNames: Array.isArray(raw['tools']) ? raw['tools'].map((t) => (isObj(t) ? str(t['name']) : '')).filter(Boolean).sort() : []
   }
 }
 
@@ -127,8 +130,125 @@ export function splitCommand(text: string): string[] {
   return out
 }
 
+const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/
+const HEADER_KEY = /^[A-Za-z0-9][A-Za-z0-9-]*$/
+
+function cleanPairs(value: unknown, key: RegExp, label: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (value === undefined || value === null) return out
+  if (!isObj(value)) throw new Error(`Invalid ${label}`)
+  for (const [k, v] of Object.entries(value)) {
+    if (!key.test(k)) throw new Error(`Invalid ${label} name: ${k}`)
+    if (typeof v !== 'string' || /[\r\n]/.test(v)) throw new Error(`${k} must be a single line`)
+    out[k] = v
+  }
+  return out
+}
+
+export function buildServerConfig(input: Obj): Obj | null {
+  const jsonText = str(input['json']).trim()
+  if (jsonText) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(jsonText)
+    } catch {
+      throw new Error('The JSON is not valid')
+    }
+    if (!isObj(parsed) || !(str(parsed['command']) || str(parsed['url']))) throw new Error('The JSON needs a "command" (stdio) or a "url" (http or sse)')
+    return parsed
+  }
+  const env = cleanPairs(input['env'], ENV_KEY, 'variable')
+  const headers = cleanPairs(input['headers'], HEADER_KEY, 'header')
+  if (!Object.keys(env).length && !Object.keys(headers).length) return null
+  const transport = str(input['transport'])
+  const target = str(input['target']).trim()
+  if (!target) throw new Error('Enter a URL or a command')
+  if (transport === 'http' || transport === 'sse') {
+    if (!/^https?:\/\//.test(target)) throw new Error('URL must start with http:// or https://')
+    return { type: transport, url: target, ...(Object.keys(headers).length ? { headers } : {}) }
+  }
+  if (transport === 'stdio') {
+    const [command = '', ...args] = splitCommand(target)
+    if (!command) throw new Error('Enter a command')
+    return { type: 'stdio', command, args, ...(Object.keys(env).length ? { env } : {}) }
+  }
+  throw new Error('invalid transport')
+}
+
+async function cliStdin(ctx: McpContext, args: string[], body: string): Promise<string> {
+  try {
+    const job = run(ctx.executable || 'claude', ['mcp', ...args], { cwd: homedir(), timeout: 30_000, maxBuffer: 4 * 1024 * 1024 })
+    job.child.stdin?.end(body)
+    const { stdout, stderr } = await job
+    return `${stdout}${stderr}`.trim()
+  } catch (err) {
+    const e = err as { stderr?: string; stdout?: string; message: string }
+    throw new Error((e.stderr || e.stdout || e.message).trim().split('\n').slice(-3).join(' '))
+  }
+}
+
+export function addJson(ctx: McpContext, name: string, scope: string, config: Obj): Promise<string> {
+  return cliStdin(ctx, ['add-json', name, '-', '-s', scope], JSON.stringify(config))
+}
+
+export function readDesktopServers(file: string): { servers: DesktopServer[]; configs: Map<string, Obj> } {
+  const configs = new Map<string, Obj>()
+  const servers: DesktopServer[] = []
+  let raw: unknown
+  try {
+    raw = JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    return { servers, configs }
+  }
+  const list = isObj(raw) && isObj(raw['mcpServers']) ? raw['mcpServers'] : {}
+  for (const [name, c] of Object.entries(list)) {
+    if (!NAME.test(name) || !isObj(c) || !str(c['command'])) continue
+    const args = Array.isArray(c['args']) ? c['args'].map(str) : []
+    const env = isObj(c['env']) ? Object.fromEntries(Object.entries(c['env']).filter(([k, v]) => ENV_KEY.test(k) && typeof v === 'string')) : {}
+    configs.set(name, { type: 'stdio', command: str(c['command']), args, ...(Object.keys(env).length ? { env } : {}) })
+    servers.push({ name, target: [str(c['command']), ...args].join(' '), envKeys: Object.keys(env).sort() })
+  }
+  servers.sort((a, b) => a.name.localeCompare(b.name))
+  return { servers, configs }
+}
+
+const desktopFile = (): string => join(homedir(), 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
+
+export function desktopServers(file = desktopFile()): DesktopServer[] {
+  return readDesktopServers(file).servers
+}
+
+export async function mcpImportDesktop(ctx: McpContext, names: unknown, file = desktopFile()): Promise<string> {
+  if (!Array.isArray(names) || !names.length) throw new Error('Pick at least one server')
+  const { configs } = readDesktopServers(file)
+  const done: string[] = []
+  const failed: string[] = []
+  for (const n of names) {
+    const name = checkName(n)
+    const config = configs.get(name)
+    if (!config) {
+      failed.push(`${name}: not in the Claude Desktop config`)
+      continue
+    }
+    try {
+      await addJson(ctx, name, 'user', config)
+      done.push(name)
+    } catch (err) {
+      failed.push(`${name}: ${(err as Error).message}`)
+    }
+  }
+  if (!done.length) throw new Error(failed.join('; '))
+  return `Imported ${done.join(', ')}${failed.length ? `. Failed: ${failed.join('; ')}` : ''}`
+}
+
 export function mcpAdd(ctx: McpContext, input: unknown): Promise<string> {
   if (!isObj(input)) throw new Error('invalid request')
+  const config = buildServerConfig(input)
+  if (config) {
+    const jsonScope = str(input['scope']) || 'user'
+    if (!EDITABLE_SCOPES.has(jsonScope)) throw new Error('invalid scope')
+    return addJson(ctx, checkName(input['name']), jsonScope, config)
+  }
   const name = checkName(input['name'])
   const scope = str(input['scope']) || 'user'
   if (!EDITABLE_SCOPES.has(scope)) throw new Error('invalid scope')

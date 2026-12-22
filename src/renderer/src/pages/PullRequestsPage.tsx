@@ -2,9 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MyPullRequests, PullRequestInfo } from '@shared/integrations'
 import { jiraKeyFrom, type SessionIndexItem } from '@shared/sessionIndex'
 import { relativeTime } from '@shared/time'
-import { Dash, Icon, JiraKey, OpenButton, PrimaryButton } from '@/components/primitives'
+import { Icon, JiraKey, OpenButton, PrimaryButton } from '@/components/primitives'
+import { filterPrs, prStatus, sortPrs, type PrFilter, type PrTone } from '@/data/prStatus'
 
-const COLS = '18px 64px minmax(0,1fr) 150px 84px 170px 150px 74px 96px'
+const TONE_COLOR: Record<PrTone, string> = { failing: 'var(--err)', changes: 'var(--err)', ready: 'var(--ok)', running: 'var(--run)', open: 'transparent', draft: 'transparent' }
+const FILTERS: { id: PrFilter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'attention', label: 'Needs attention' },
+  { id: 'ready', label: 'Ready' },
+  { id: 'draft', label: 'Drafts' }
+]
 
 function checksText(c: PullRequestInfo['checks']): [string, string, string] {
   if (!c.total) return ['No checks', 'var(--tx3)', 'remove']
@@ -82,54 +89,17 @@ function ReviewsCell({ reviews }: { reviews: PullRequestInfo['reviews'] }) {
   )
 }
 
-function StateChip({ state }: { state: PullRequestInfo['state'] }) {
-  const draft = state === 'Draft'
+function StatusChip({ pr }: { pr: PullRequestInfo }) {
+  const { tone, label } = prStatus(pr)
+  const bad = tone === 'failing' || tone === 'changes'
+  const good = tone === 'ready' || tone === 'open'
+  const color = bad ? 'var(--err)' : good ? 'var(--ok)' : tone === 'running' ? 'var(--run)' : 'var(--tx2)'
+  const bg = bad ? 'var(--err-bg)' : good ? 'var(--ok-bg)' : tone === 'running' ? 'var(--run-bg)' : 'var(--hover)'
   return (
-    <span
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 6,
-        height: 22,
-        padding: '0 9px 0 7px',
-        borderRadius: 11,
-        fontSize: 12,
-        fontWeight: 500,
-        whiteSpace: 'nowrap',
-        background: draft ? 'var(--hover)' : 'var(--ok-bg)',
-        color: draft ? 'var(--tx2)' : 'var(--ok)'
-      }}
-    >
-      <span style={{ width: 7, height: 7, borderRadius: '50%', background: draft ? 'var(--tx3)' : 'var(--ok)' }} />
-      {state}
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 22, padding: '0 9px 0 7px', borderRadius: 11, fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap', background: bg, color }}>
+      <span style={{ width: 7, height: 7, borderRadius: '50%', background: color }} />
+      {label}
     </span>
-  )
-}
-
-function Header() {
-  return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: COLS,
-        columnGap: 14,
-        padding: '8px 28px',
-        fontSize: 11.5,
-        color: 'var(--tx3)',
-        borderTop: '1px solid var(--line)',
-        borderBottom: '1px solid var(--line)'
-      }}
-    >
-      <span />
-      <span>PR</span>
-      <span>Title / branch</span>
-      <span>Repo</span>
-      <span>Jira</span>
-      <span>Checks</span>
-      <span>Reviews</span>
-      <span>Status</span>
-      <span />
-    </div>
   )
 }
 
@@ -149,14 +119,8 @@ function PrRow({
   const [text, color, icon] = checksText(pr.checks)
   const first = sessions[0]
   const jira = sessions.find((s) => s.jira)?.jira || jiraKeyFrom(pr.branch, pr.title)
-  const meta = [
-    `${pr.branch} → ${pr.base}`,
-    showAuthor && pr.author ? `by @${pr.author}` : '',
-    pr.updatedAt ? `updated ${relativeTime(pr.updatedAt, nowMs)}` : '',
-    sessions.length ? `${sessions.length} session${sessions.length === 1 ? '' : 's'}` : ''
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  const { tone } = prStatus(pr)
+  const dim: React.CSSProperties = { font: "11.5px 'Geist Mono',monospace", color: 'var(--tx3)', whiteSpace: 'nowrap' }
   return (
     <div
       role={first ? 'button' : undefined}
@@ -165,36 +129,35 @@ function PrRow({
       onKeyDown={(e) => e.key === 'Enter' && first && onOpenSession(first.id)}
       className={first ? 'menu-item' : undefined}
       style={{
-        display: 'grid',
-        gridTemplateColumns: COLS,
-        columnGap: 14,
-        alignItems: 'center',
-        padding: '0 28px',
-        minHeight: 58,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 6,
+        padding: '10px 28px 11px',
         borderBottom: '1px solid var(--line-soft)',
-        cursor: first ? 'pointer' : 'default'
+        boxShadow: `inset 3px 0 0 ${TONE_COLOR[tone]}`,
+        cursor: first ? 'pointer' : 'default',
+        opacity: tone === 'draft' ? 0.8 : 1
       }}
     >
-      <Icon name="merge" size={17} color={pr.state === 'Draft' ? 'var(--tx3)' : 'var(--ok)'} />
-      <span style={{ font: "500 12px/1 'Geist Mono',monospace", color: 'var(--tx2)' }}>#{pr.number}</span>
-      <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-        <span style={{ fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{pr.title}</span>
-        <span
-          style={{ font: "11.5px 'Geist Mono',monospace", color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
-        >
-          {meta}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+        <Icon name="merge" size={17} color={pr.state === 'Draft' ? 'var(--tx3)' : 'var(--ok)'} />
+        <span style={{ font: "500 12px/1 'Geist Mono',monospace", color: 'var(--tx2)' }}>#{pr.number}</span>
+        <span className="selectable" style={{ flex: 1, minWidth: 0, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {pr.title}
         </span>
+        <StatusChip pr={pr} />
+        <OpenButton url={pr.url} />
       </div>
-      <span style={{ font: "12px 'Geist Mono',monospace", color: 'var(--tx2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-        {pr.repo.split('/')[1] ?? pr.repo}
-      </span>
-      <div>{jira ? <JiraKey>{jira}</JiraKey> : <Dash />}</div>
-      <ChecksCell checks={pr.checks} text={text} color={color} icon={icon} />
-      <ReviewsCell reviews={pr.reviews} />
-      <div>
-        <StateChip state={pr.state} />
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 16px', paddingLeft: 27 }}>
+        <ChecksCell checks={pr.checks} text={text} color={color} icon={icon} />
+        <ReviewsCell reviews={pr.reviews} />
+        <span style={dim}>{pr.repo.split('/')[1] ?? pr.repo}</span>
+        <span style={{ ...dim, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 360 }}>{`${pr.branch} → ${pr.base}`}</span>
+        {showAuthor && pr.author && <span style={dim}>by @{pr.author}</span>}
+        {pr.updatedAt && <span style={dim}>updated {relativeTime(pr.updatedAt, nowMs)}</span>}
+        {jira && <JiraKey>{jira}</JiraKey>}
+        {sessions.length > 0 && <span style={dim}>{`${sessions.length} session${sessions.length === 1 ? '' : 's'}`}</span>}
       </div>
-      <OpenButton url={pr.url} />
     </div>
   )
 }
@@ -206,7 +169,6 @@ function Section({ title, count, children }: { title: string; count: number; chi
         <span style={{ fontSize: 14, fontWeight: 600 }}>{title}</span>
         <span style={{ fontSize: 13, color: 'var(--tx3)' }}>{count}</span>
       </div>
-      <Header />
       {children}
     </>
   )
@@ -238,6 +200,8 @@ export function PullRequestsPage({
   const forceNext = useRef(false)
   const [loading, setLoading] = useState(false)
   const request = useRef(0)
+  const [filter, setFilter] = useState<PrFilter>('all')
+  const [query, setQuery] = useState('')
 
   const sessionsByUrl = useMemo(() => {
     const map = new Map<string, SessionIndexItem[]>()
@@ -290,6 +254,10 @@ export function PullRequestsPage({
   }, [includeDraftReviews])
 
   const now = Date.now()
+  const narrowed = filter !== 'all' || query.trim() !== ''
+  const reviews = useMemo(() => sortPrs(filterPrs(data?.reviews ?? [], filter, query)), [data, filter, query])
+  const mine = useMemo(() => sortPrs(filterPrs(data?.mine ?? [], filter, query)), [data, filter, query])
+  const countFor = (f: PrFilter) => filterPrs([...(data?.reviews ?? []), ...(data?.mine ?? [])], f, query).length
   const row = (pr: PullRequestInfo, showAuthor: boolean) => (
     <PrRow key={pr.url} pr={pr} sessions={sessionsByUrl.get(pr.url) ?? []} showAuthor={showAuthor} nowMs={now} onOpenSession={onOpenSession} />
   )
@@ -335,6 +303,44 @@ export function PullRequestsPage({
         {syncedAt ? ` · synced ${relativeTime(syncedAt, now)}` : ''} · checks every {refreshMinutes === 1 ? 'minute' : `${refreshMinutes} minutes`}
         {includeDraftReviews ? '' : ' · draft review requests hidden'}
       </div>
+      {connected && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 28px 0' }}>
+          <input
+            aria-label="Search pull requests"
+            placeholder="Search title, repo, branch, #number or Jira key"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setQuery('')
+              e.stopPropagation()
+            }}
+            style={{ width: 340, height: 28, padding: '0 10px', borderRadius: 7, border: '1px solid var(--line)', background: 'transparent', color: 'var(--tx)', font: 'inherit', fontSize: 12.5 }}
+          />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 2, padding: 2, background: 'var(--hover)', borderRadius: 8, fontSize: 12.5, color: 'var(--tx2)' }}>
+            {FILTERS.map((f) => (
+              <button
+                key={f.id}
+                onClick={() => setFilter(f.id)}
+                aria-pressed={filter === f.id}
+                style={{
+                  height: 26,
+                  padding: '0 10px',
+                  borderRadius: 6,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  ...(filter === f.id ? { background: 'var(--panel)', boxShadow: '0 0 0 1px var(--line)', fontWeight: 500, color: 'var(--tx)' } : {})
+                }}
+              >
+                {f.label}
+                <span style={{ color: 'var(--tx3)', fontWeight: 400 }}>{countFor(f.id)}</span>
+              </button>
+            ))}
+          </div>
+          <span style={{ flex: 1 }} />
+          <span style={{ fontSize: 12, color: 'var(--tx3)' }}>Failing and changes requested first, drafts last</span>
+        </div>
+      )}
       <div style={{ height: 2, margin: '10px 0 0', background: loading ? 'var(--run-bg)' : 'transparent', overflow: 'hidden', position: 'relative' }}>
         {loading && <div className="kokpit-progress" />}
       </div>
@@ -354,11 +360,11 @@ export function PullRequestsPage({
         )}
         {connected && (
           <>
-            <Section title="Waiting for your review" count={data?.reviews.length ?? 0}>
-              {data === null ? <Empty>Loading…</Empty> : data.reviews.length ? data.reviews.map((p) => row(p, true)) : <Empty>Nobody is waiting for your review.</Empty>}
+            <Section title="Waiting for your review" count={reviews.length}>
+              {data === null ? <Empty>Loading…</Empty> : reviews.length ? reviews.map((p) => row(p, true)) : <Empty>{narrowed ? 'No pull requests match.' : 'Nobody is waiting for your review.'}</Empty>}
             </Section>
-            <Section title="Your open pull requests" count={data?.mine.length ?? 0}>
-              {data === null ? <Empty>Loading…</Empty> : data.mine.length ? data.mine.map((p) => row(p, false)) : <Empty>You have no open pull requests.</Empty>}
+            <Section title="Your open pull requests" count={mine.length}>
+              {data === null ? <Empty>Loading…</Empty> : mine.length ? mine.map((p) => row(p, false)) : <Empty>{narrowed ? 'No pull requests match.' : 'You have no open pull requests.'}</Empty>}
             </Section>
           </>
         )}

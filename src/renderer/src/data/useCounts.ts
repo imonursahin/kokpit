@@ -5,7 +5,7 @@ import { meetingState, type MeetingState } from '@shared/meetings'
 export { meetingState }
 import { LIBRARY_KINDS, type LibraryKind } from '@shared/library'
 
-export type ConfigCounts = Record<LibraryKind, number> & { jira: number; prs: number | null; connectionWarning: boolean; jiraConnected: boolean; githubConnected: boolean; calendar: boolean; plugins: number | null; meetings: number; meeting?: MeetingState }
+export type ConfigCounts = Record<LibraryKind, number> & { jira: number; prs: number | null; prReviews: number; connectionWarning: boolean; jiraConnected: boolean; githubConnected: boolean; calendar: boolean; plugins: number | null; meetings: number; meeting?: MeetingState }
 
 export const PLUGINS_CHANGED = 'kokpit:plugins-active'
 
@@ -19,6 +19,7 @@ const MOCK: ConfigCounts = {
   memory: 0,
   jira: 8,
   prs: 3,
+  prReviews: 2,
   connectionWarning: true,
   jiraConnected: true,
   githubConnected: true,
@@ -37,6 +38,7 @@ const EMPTY: ConfigCounts = {
   memory: 0,
   jira: 0,
   prs: null,
+  prReviews: 0,
   connectionWarning: false,
   jiraConnected: false,
   githubConnected: false,
@@ -90,7 +92,10 @@ export function useConfigCounts(page: string, refreshMinutes = 1, includeDraftRe
           next.calendar = conn.value.some((c) => c.id === 'google' && c.status !== 'disconnected')
         }
         if (jira.status === 'fulfilled') next.jira = jira.value.filter((i) => i.statusCategory !== 'done').length
-        if (prs.status === 'fulfilled') next.prs = prs.value.mine + prs.value.reviews
+        if (prs.status === 'fulfilled') {
+          next.prs = prs.value.mine + prs.value.reviews
+          next.prReviews = prs.value.reviews
+        }
         return next
       })
     })

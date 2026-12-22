@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
-import type { PluginAction, PluginInfo, PluginInstall, PluginScope, PluginUpdate, PluginUpdates } from '../shared/plugins'
+import type { AvailablePlugin, MarketplaceInfo, PluginAction, PluginOption, PluginInfo, PluginInstall, PluginScope, PluginUpdate, PluginUpdates } from '../shared/plugins'
 
 const run = promisify(execFile)
 const PLUGINS_DIR = join(homedir(), '.claude', 'plugins')
@@ -12,6 +12,8 @@ let checking: Promise<PluginUpdates> | null = null
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}@[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/
 const SCOPES: PluginScope[] = ['user', 'managed', 'project', 'local']
 const ACTIONS: PluginAction[] = ['enable', 'disable', 'update', 'uninstall']
+const MARKET_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/
+const MARKET_SOURCE = /^[^\s\-\u0000-\u001f][^\s\u0000-\u001f]{0,499}$/
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -201,4 +203,152 @@ export function pluginUpdates(ctx: PluginContext, force = false): Promise<Plugin
     checking = null
   })
   return checking
+}
+
+export function toAvailable(raw: unknown, installed: Set<string>): AvailablePlugin[] {
+  const list = isObj(raw) && Array.isArray(raw['available']) ? raw['available'] : []
+  const out: AvailablePlugin[] = []
+  const seen = new Set<string>()
+  for (const r of list) {
+    if (!isObj(r)) continue
+    const id = str(r['pluginId'])
+    if (!ID.test(id) || installed.has(id) || seen.has(id)) continue
+    seen.add(id)
+    const [name = id, marketplace = ''] = id.split('@')
+    out.push({ id, name, description: str(r['description']), marketplace: str(r['marketplaceName']) || marketplace, version: str(r['version']) })
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name) || a.marketplace.localeCompare(b.marketplace))
+}
+
+export async function pluginAvailable(ctx: PluginContext): Promise<AvailablePlugin[]> {
+  const out = await cli(ctx, ['list', '--available', '--json'], homedir(), 120_000)
+  const raw: unknown = JSON.parse(out.slice(out.indexOf('{')))
+  const installed = new Set<string>()
+  if (isObj(raw) && Array.isArray(raw['installed'])) for (const i of raw['installed']) if (isObj(i) && str(i['scope']) === 'user') installed.add(str(i['id']))
+  return toAvailable(raw, installed)
+}
+
+export function parseOutcome(out: string): { ok: boolean; message: string } {
+  const line = out.split('\n').reverse().find((l) => l.trim().startsWith('{'))
+  if (!line) return { ok: true, message: out }
+  try {
+    const r: unknown = JSON.parse(line)
+    if (isObj(r)) return { ok: str(r['outcome']) === 'ok', message: str(r['message']) || out }
+  } catch {
+    /* not a result line */
+  }
+  return { ok: true, message: out }
+}
+
+export function pluginInstallArgs(id: unknown, scope: unknown, projectPath: unknown): { args: string[]; cwd: string } {
+  if (scope !== 'user' && scope !== 'project' && scope !== 'local') throw new Error('Invalid plugin scope')
+  const inProject = scope !== 'user'
+  return { args: ['install', checkId(id), '--scope', scope, '--json'], cwd: inProject ? projectDir(projectPath) : homedir() }
+}
+
+export async function pluginInstall(ctx: PluginContext, id: unknown, scope: unknown, projectPath: unknown): Promise<string> {
+  const { args, cwd } = pluginInstallArgs(id, scope, projectPath)
+  const result = parseOutcome(await cli(ctx, args, cwd, 240_000).catch((err: Error) => `{"outcome":"failed","message":${JSON.stringify(err.message)}}`))
+  if (!result.ok) throw new Error(result.message)
+  lastUpdates = lastUpdates && { ...lastUpdates, items: localUpdates() }
+  return result.message
+}
+
+export function toMarketplaces(raw: unknown): MarketplaceInfo[] {
+  const out: MarketplaceInfo[] = []
+  for (const r of Array.isArray(raw) ? raw : []) {
+    if (!isObj(r) || !MARKET_NAME.test(str(r['name']))) continue
+    const source = str(r['source'])
+    const where = str(r['repo']) || str(r['url']) || str(r['path'])
+    out.push({ name: str(r['name']), source: where ? `${source} · ${where}` : source, location: str(r['installLocation']) })
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export async function marketplaceList(ctx: PluginContext): Promise<MarketplaceInfo[]> {
+  const out = await cli(ctx, ['marketplace', 'list', '--json'])
+  return toMarketplaces(JSON.parse(out.slice(out.indexOf('['))))
+}
+
+export function marketplaceAddArgs(source: unknown): string[] {
+  if (typeof source !== 'string' || !MARKET_SOURCE.test(source.trim())) throw new Error('Enter a GitHub owner/repo, a git URL or a folder path')
+  return ['marketplace', 'add', source.trim(), '--scope', 'user', '--json']
+}
+
+export async function marketplaceAdd(ctx: PluginContext, source: unknown): Promise<string> {
+  const args = marketplaceAddArgs(source)
+  const result = parseOutcome(await cli(ctx, args, homedir(), 240_000).catch((err: Error) => `{"outcome":"failed","message":${JSON.stringify(err.message)}}`))
+  if (!result.ok) throw new Error(result.message)
+  return result.message
+}
+
+function checkMarket(name: unknown): string {
+  if (typeof name !== 'string' || !MARKET_NAME.test(name)) throw new Error('Invalid marketplace name')
+  return name
+}
+
+export async function marketplaceRemove(ctx: PluginContext, name: unknown): Promise<string> {
+  return cli(ctx, ['marketplace', 'remove', checkMarket(name)])
+}
+
+export async function marketplaceUpdate(ctx: PluginContext, name: unknown): Promise<string> {
+  const out = await cli(ctx, name === undefined || name === null || name === '' ? ['marketplace', 'update'] : ['marketplace', 'update', checkMarket(name)], homedir(), 240_000)
+  lastUpdates = null
+  return out
+}
+
+export function toOptions(raw: unknown): PluginOption[] {
+  if (!isObj(raw) || !isObj(raw['schema'])) return []
+  const inputs = isObj(raw['inputs']) ? raw['inputs'] : {}
+  const configured = new Set(Array.isArray(raw['configured']) ? raw['configured'].filter((k): k is string => typeof k === 'string') : [])
+  const out: PluginOption[] = []
+  for (const [key, def] of Object.entries(raw['schema'])) {
+    if (!isObj(def)) continue
+    const sensitive = def['sensitive'] === true
+    out.push({
+      key,
+      title: str(def['title']) || key,
+      description: str(def['description']),
+      type: str(def['type']) || 'string',
+      required: def['required'] === true,
+      sensitive,
+      value: sensitive ? '' : typeof inputs[key] === 'string' || typeof inputs[key] === 'number' ? String(inputs[key]) : '',
+      configured: configured.has(key)
+    })
+  }
+  return out
+}
+
+export async function pluginOptions(ctx: PluginContext, id: unknown): Promise<PluginOption[]> {
+  const out = await cli(ctx, ['configure', checkId(id), '--json'])
+  return toOptions(JSON.parse(out.slice(out.indexOf('{'))))
+}
+
+export function checkValues(values: unknown, allowed: Set<string>): Record<string, string> {
+  if (!isObj(values)) throw new Error('Invalid values')
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(values)) {
+    if (!allowed.has(k)) throw new Error(`Unknown option: ${k}`)
+    if (typeof v !== 'string' || /[\r\n]/.test(v)) throw new Error(`${k} must be a single line`)
+    out[k] = v
+  }
+  return out
+}
+
+export async function pluginSaveOptions(ctx: PluginContext, id: unknown, values: unknown): Promise<string> {
+  const pid = checkId(id)
+  const known = await pluginOptions(ctx, pid)
+  const body = checkValues(values, new Set(known.map((o) => o.key)))
+  if (!Object.keys(body).length) return 'Nothing to save.'
+  try {
+    const job = run(ctx.executable || 'claude', ['plugin', 'configure', pid, '--values-stdin', '--json'], { cwd: homedir(), timeout: 60_000, maxBuffer: 4 * 1024 * 1024 })
+    job.child.stdin?.end(JSON.stringify(body))
+    const { stdout } = await job
+    const r: unknown = JSON.parse(stdout.slice(stdout.indexOf('{')))
+    const saved = isObj(r) && Array.isArray(r['saved']) ? r['saved'].length : 0
+    return `Saved ${saved} setting${saved === 1 ? '' : 's'}. New sessions pick it up.`
+  } catch (err) {
+    const e = err as { stderr?: string; stdout?: string; message: string }
+    throw new Error((e.stderr || e.stdout || e.message).trim().split('\n').slice(-3).join(' '))
+  }
 }

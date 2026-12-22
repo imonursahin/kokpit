@@ -185,7 +185,8 @@ export function App() {
     () => ({
       ...config,
       waiting: visible.filter((s) => s.status === 'waiting').length,
-      prs: config.prs ?? 0
+      prs: config.prs ?? 0,
+      prReviews: config.prReviews
     }),
     [visible, config, items]
   )
@@ -296,6 +297,7 @@ export function App() {
           onAllow={allow}
           onArchive={archive}
           onUnarchive={unarchive}
+          onDelete={(id) => window.kokpit?.deleteSession(id) ?? Promise.reject(new Error('Not available'))}
           onPin={togglePin}
           pinOrder={pinOrder}
           onReorderPins={reorderPins}

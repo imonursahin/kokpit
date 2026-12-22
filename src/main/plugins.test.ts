@@ -1,6 +1,6 @@
 import { homedir, tmpdir } from 'node:os'
 import { expect, test } from 'vitest'
-import { pluginActionArgs, toPlugins } from './plugins'
+import { checkValues, marketplaceAddArgs, toOptions, parseOutcome, pluginActionArgs, pluginInstallArgs, toAvailable, toMarketplaces, toPlugins } from './plugins'
 
 test('installs of the same plugin are grouped under one row, user first, then by project', () => {
   const list = toPlugins([
@@ -47,4 +47,79 @@ test('an install is up to date when its version or pinned commit matches what th
     ['a@m', 'project', 'outdated', '1.0.0'],
     ['b@gone', 'user', 'unknown', '']
   ])
+})
+
+test('available plugins skip installed and duplicate ids and sort by name', () => {
+  const raw = {
+    available: [
+      { pluginId: 'zed@m', description: 'Z', marketplaceName: 'm', version: '1' },
+      { pluginId: 'abc@m', description: 'A', marketplaceName: 'm', version: '2' },
+      { pluginId: 'abc@m', description: 'dup' },
+      { pluginId: 'have@m' },
+      { pluginId: 'bad id' }
+    ]
+  }
+  expect(toAvailable(raw, new Set(['have@m'])).map((p) => [p.id, p.description])).toEqual([
+    ['abc@m', 'A'],
+    ['zed@m', 'Z']
+  ])
+  expect(toAvailable(null, new Set())).toEqual([])
+})
+
+test('the CLI result line decides whether an install worked', () => {
+  expect(parseOutcome('noise\n{"outcome":"ok","message":"Installed"}')).toEqual({ ok: true, message: 'Installed' })
+  expect(parseOutcome('{"outcome":"failed","message":"Not found"}')).toEqual({ ok: false, message: 'Not found' })
+  expect(parseOutcome('plain text')).toEqual({ ok: true, message: 'plain text' })
+})
+
+test('install arguments check id and scope, and project scope needs a real folder', () => {
+  expect(pluginInstallArgs('a@m', 'user', '')).toEqual({ args: ['install', 'a@m', '--scope', 'user', '--json'], cwd: homedir() })
+  expect(pluginInstallArgs('a@m', 'project', tmpdir()).cwd).toBe(tmpdir())
+  expect(() => pluginInstallArgs('a@m', 'managed', '')).toThrow('Invalid plugin scope')
+  expect(() => pluginInstallArgs('--evil', 'user', '')).toThrow('Invalid plugin id')
+  expect(() => pluginInstallArgs('a@m', 'project', '/definitely/not/here')).toThrow('Project folder not found')
+})
+
+test('marketplace sources cannot smuggle a flag or a blank', () => {
+  expect(marketplaceAddArgs(' owner/repo ')).toEqual(['marketplace', 'add', 'owner/repo', '--scope', 'user', '--json'])
+  expect(() => marketplaceAddArgs('--scope=local')).toThrow()
+  expect(() => marketplaceAddArgs('two words')).toThrow()
+  expect(() => marketplaceAddArgs('')).toThrow()
+  expect(() => marketplaceAddArgs(5)).toThrow()
+})
+
+test('marketplace list keeps valid names and shows where each comes from', () => {
+  expect(
+    toMarketplaces([
+      { name: 'b', source: 'github', repo: 'o/r', installLocation: '/x' },
+      { name: 'a', source: 'directory', path: '/p' },
+      { name: 'bad name', source: 'x' }
+    ])
+  ).toEqual([
+    { name: 'a', source: 'directory · /p', location: '' },
+    { name: 'b', source: 'github · o/r', location: '/x' }
+  ])
+})
+
+test('plugin options come from the schema, and a secret value is never shown back', () => {
+  const opts = toOptions({
+    schema: { host: { type: 'string', title: 'Host', required: true }, key: { type: 'string', sensitive: true }, n: { type: 'number', description: 'How many' } },
+    inputs: { host: 'a.test', key: 'hunter2', n: 5 },
+    configured: ['host', 'key']
+  })
+  expect(opts.map((o) => [o.key, o.value, o.configured, o.sensitive, o.required])).toEqual([
+    ['host', 'a.test', true, false, true],
+    ['key', '', true, true, false],
+    ['n', '5', false, false, false]
+  ])
+  expect(toOptions(null)).toEqual([])
+})
+
+test('saved values must be known single-line strings', () => {
+  const allowed = new Set(['host'])
+  expect(checkValues({ host: 'a.test' }, allowed)).toEqual({ host: 'a.test' })
+  expect(() => checkValues({ other: 'x' }, allowed)).toThrow('Unknown option')
+  expect(() => checkValues({ host: 'a\nb' }, allowed)).toThrow('single line')
+  expect(() => checkValues({ host: 5 }, allowed)).toThrow('single line')
+  expect(() => checkValues('x', allowed)).toThrow('Invalid values')
 })

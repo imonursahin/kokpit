@@ -9,6 +9,7 @@ type NavItem = {
   label: string
   keyHint: string
   wait?: number
+  review?: number
   count?: string
   warn?: boolean
   iconColor?: string
@@ -19,6 +20,7 @@ export type SidebarCounts = Record<LibraryKind, number> & {
   waiting: number
   jira: number
   prs: number
+  prReviews?: number
   connectionWarning: boolean
   jiraConnected?: boolean
   githubConnected?: boolean
@@ -31,8 +33,10 @@ export type SidebarCounts = Record<LibraryKind, number> & {
 function Row({ item, active, onSelect }: { item: NavItem; active: boolean; onSelect: (p: Page) => void }) {
   return (
     <button
+      className="nav-row"
       onClick={() => onSelect(item.id)}
       title={item.title}
+      aria-current={active ? 'page' : undefined}
       style={{
         display: 'flex',
         alignItems: 'center',
@@ -70,11 +74,38 @@ function Row({ item, active, onSelect }: { item: NavItem; active: boolean; onSel
           {item.wait}
         </span>
       )}
-      {item.count && <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{item.count}</span>}
+      {!!item.review && (
+        <span
+          aria-label={`${item.review} waiting for your review`}
+          style={{
+            minWidth: 18,
+            height: 18,
+            padding: '0 5px',
+            boxSizing: 'border-box',
+            borderRadius: 9,
+            background: 'var(--run)',
+            color: '#fff',
+            fontSize: 11,
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+          }}
+        >
+          {item.review}
+        </span>
+      )}
       {item.warn && <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--wait)' }} />}
-      <span style={{ font: "400 10.5px/1 'Geist Mono',monospace", color: 'var(--tx3)', width: 18, textAlign: 'right' }}>
-        {item.keyHint}
-      </span>
+      {item.count && (
+        <span className={item.keyHint ? 'nav-count' : undefined} style={{ fontSize: 12, color: 'var(--tx3)' }}>
+          {item.count}
+        </span>
+      )}
+      {item.keyHint && (
+        <span className={item.count ? 'nav-hint' : 'nav-hint nav-hint-only'} style={{ font: "400 10.5px/1 'Geist Mono',monospace", color: 'var(--tx3)', textAlign: 'right' }}>
+          {item.keyHint}
+        </span>
+      )}
     </button>
   )
 }
@@ -155,7 +186,7 @@ export function Sidebar({
     { id: 'overview', icon: 'space_dashboard', label: 'Overview', keyHint: '' },
     { id: 'sessions', icon: 'forum', label: 'Sessions', keyHint: '⌘1', wait: counts.waiting },
     ...(counts.jiraConnected ? [{ id: 'jira' as const, icon: 'task_alt', label: 'Jira tasks', keyHint: '⌘2', count: String(counts.jira) }] : []),
-    ...(counts.githubConnected ? [{ id: 'prs' as const, icon: 'merge', label: 'Pull requests', keyHint: '⌘3', count: String(counts.prs) }] : []),
+    ...(counts.githubConnected ? [{ id: 'prs' as const, icon: 'merge', label: 'Pull requests', keyHint: '⌘3', count: String(counts.prs), review: counts.prReviews, iconColor: counts.prReviews ? 'var(--run)' : undefined, title: counts.prReviews ? `${counts.prReviews} waiting for your review` : undefined }] : []),
     ...(counts.calendar
       ? [
           {
@@ -170,17 +201,29 @@ export function Sidebar({
         ]
       : [])
   ]
-  const config: NavItem[] = [
+  const instructionItems: NavItem[] = [
     { id: 'instructions', icon: 'description', label: 'CLAUDE.md', keyHint: '⌘4', count: String(counts.instructions) },
+    { id: 'memory', icon: 'psychology', label: 'Memory', keyHint: '⇧⌘M', count: String(counts.memory) }
+  ]
+  const extendItems: NavItem[] = [
     { id: 'skills', icon: 'bolt', label: 'Skills', keyHint: '⌘5', count: String(counts.skills) },
     { id: 'agents', icon: 'smart_toy', label: 'Agents', keyHint: '⌘6', count: String(counts.agents) },
     { id: 'commands', icon: 'terminal', label: 'Commands', keyHint: '⌘7', count: String(counts.commands) },
-    { id: 'hooks', icon: 'webhook', label: 'Hooks', keyHint: '⌘8', count: String(counts.hooks) },
-    { id: 'memory', icon: 'psychology', label: 'Memory', keyHint: '⇧⌘M', count: String(counts.memory) },
+    { id: 'hooks', icon: 'webhook', label: 'Hooks', keyHint: '⌘8', count: String(counts.hooks) }
+  ]
+  const connectItems: NavItem[] = [
     { id: 'mcp', icon: 'dns', label: 'MCP servers', keyHint: '⌘9', count: String(counts.mcp) },
     { id: 'plugins', icon: 'extension', label: 'Plugins', keyHint: '⇧⌘P', count: counts.plugins == null ? undefined : String(counts.plugins), title: counts.plugins == null ? undefined : `${counts.plugins} plugins turned on` }
   ]
+  const configGroups = [instructionItems, extendItems, connectItems]
   const current: Page = active === 'session' ? 'sessions' : active
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('kokpit.configCollapsed') === '1')
+  const toggleConfig = () =>
+    setCollapsed((c) => {
+      localStorage.setItem('kokpit.configCollapsed', c ? '0' : '1')
+      return !c
+    })
+  const activeConfig = configGroups.flat().find((it) => it.id === current)
 
   return (
     <aside
@@ -226,11 +269,26 @@ export function Sidebar({
           <Row key={it.id} item={it} active={current === it.id} onSelect={onSelect} />
         ))}
       </div>
-      <div style={{ fontSize: 11, fontWeight: 500, color: 'var(--tx3)', padding: '18px 8px 6px' }}>Configure</div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-        {config.map((it) => (
-          <Row key={it.id} item={it} active={current === it.id} onSelect={onSelect} />
-        ))}
+      <button
+        onClick={toggleConfig}
+        aria-expanded={!collapsed}
+        aria-controls="sidebar-configure"
+        className="nav-section"
+        style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '16px 8px 6px', fontSize: 11, fontWeight: 500, color: 'var(--tx3)', textAlign: 'left', width: '100%' }}
+      >
+        <Icon name={collapsed ? 'chevron_right' : 'expand_more'} size={15} color="var(--tx3)" />
+        Configure
+      </button>
+      <div id="sidebar-configure" style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+        {collapsed
+          ? activeConfig && <Row item={activeConfig} active onSelect={onSelect} />
+          : configGroups.map((group, i) => (
+              <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 1, marginTop: i ? 8 : 0 }}>
+                {group.map((it) => (
+                  <Row key={it.id} item={it} active={current === it.id} onSelect={onSelect} />
+                ))}
+              </div>
+            ))}
       </div>
       <div style={{ flex: 1 }} />
       <Row

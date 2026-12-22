@@ -1,9 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { PluginAction, PluginInfo, PluginInstall, PluginUpdate, PluginUpdates } from '@shared/plugins'
+import type { PluginAction, PluginInfo, PluginInstall, PluginOption, PluginUpdate, PluginUpdates } from '@shared/plugins'
 import { relativeTime } from '@shared/time'
 import { Icon } from '@/components/primitives'
 import { Action, Confirm } from './McpPage'
 import { PLUGINS_CHANGED } from '@/data/useCounts'
+import { DiscoverPanel, MarketplacesPanel } from './PluginsDiscover'
+
+type Tab = 'installed' | 'discover' | 'marketplaces'
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'installed', label: 'Installed' },
+  { id: 'discover', label: 'Discover' },
+  { id: 'marketplaces', label: 'Marketplaces' }
+]
 
 const MONO = "'Geist Mono',monospace"
 
@@ -96,6 +104,90 @@ function Contents({ id }: { id: string }) {
   )
 }
 
+export function changedValues(options: PluginOption[], edits: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const o of options) {
+    const v = edits[o.key]
+    if (v === undefined || v === o.value) continue
+    if (o.sensitive && v === '') continue
+    out[o.key] = v
+  }
+  return out
+}
+
+function Settings({ id }: { id: string }) {
+  const [options, setOptions] = useState<PluginOption[] | null>(null)
+  const [edits, setEdits] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let alive = true
+    window.kokpit?.plugins
+      .options(id)
+      .then((o) => {
+        if (!alive) return
+        setOptions(o)
+        setEdits({})
+      })
+      .catch(() => alive && setOptions([]))
+    return () => {
+      alive = false
+    }
+  }, [id, attempt])
+  if (!options || options.length === 0) return null
+  const changed = changedValues(options, edits)
+  const dirty = Object.keys(changed).length > 0
+  const save = () => {
+    setBusy(true)
+    setNote(null)
+    window.kokpit!.plugins
+      .saveOptions(id, changed)
+      .then((text) => {
+        setNote({ tone: 'ok', text })
+        setAttempt((a) => a + 1)
+      })
+      .catch((err: Error) => setNote({ tone: 'err', text: err.message }))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--tx2)' }}>Settings</span>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14, border: '1px solid var(--line)', borderRadius: 10, padding: 14 }}>
+        {options.map((o) => (
+          <label key={o.key} style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <span style={{ fontSize: 13, fontWeight: 500 }}>
+              {o.title}
+              {o.required && <span style={{ color: 'var(--err)' }}> *</span>}
+              {!o.configured && <span style={{ marginLeft: 8, fontSize: 11.5, fontWeight: 400, color: 'var(--wait-tx)' }}>not set</span>}
+            </span>
+            {o.description && <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{o.description}</span>}
+            <input
+              type={o.sensitive ? 'password' : 'text'}
+              inputMode={o.type === 'number' ? 'decimal' : undefined}
+              autoComplete="off"
+              value={edits[o.key] ?? o.value}
+              placeholder={o.sensitive && o.configured ? 'Saved. Type to replace it.' : ''}
+              onChange={(e) => setEdits((prev) => ({ ...prev, [o.key]: e.target.value }))}
+              style={{ height: 32, padding: '0 10px', border: '1px solid var(--line)', borderRadius: 7, background: 'var(--panel)', color: 'var(--tx)', font: `13px ${MONO}` }}
+            />
+          </label>
+        ))}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <Action busy={busy} disabled={!dirty} onClick={save}>
+            Save settings
+          </Action>
+          {note && (
+            <span className="selectable" style={{ fontSize: 12.5, color: note.tone === 'err' ? 'var(--err)' : 'var(--ok)' }}>
+              {note.text}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function PluginsPage() {
   const api = window.kokpit
   const [plugins, setPlugins] = useState<PluginInfo[] | null>(null)
@@ -107,6 +199,8 @@ export function PluginsPage() {
   const [filter, setFilter] = useState('')
   const [removing, setRemoving] = useState<{ plugin: PluginInfo; install: PluginInstall } | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [tab, setTab] = useState<Tab>('installed')
+  const [catalogVersion, setCatalogVersion] = useState(0)
   const request = useRef(0)
   const [updates, setUpdates] = useState<PluginUpdates | null>(null)
   const [checking, setChecking] = useState(false)
@@ -167,12 +261,49 @@ export function PluginsPage() {
   const sel = sorted.find((p) => p.id === selected) ?? shown.active[0] ?? shown.inactive[0]
   const none = !shown.active.length && !shown.inactive.length
 
+  const tabs = (
+    <div className="drag" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '18px 28px 0', flexShrink: 0, background: 'var(--panel)' }}>
+      <h1 style={{ margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: '-.01em' }}>Plugins</h1>
+      <span role="tablist" className="no-drag" style={{ display: 'inline-flex', gap: 2, padding: 2, background: 'var(--hover)', borderRadius: 8, fontSize: 12.5 }}>
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => setTab(t.id)}
+            style={{ height: 26, padding: '0 12px', borderRadius: 6, ...(tab === t.id ? { background: 'var(--panel)', boxShadow: '0 0 0 1px var(--line)', fontWeight: 500, color: 'var(--tx)' } : { color: 'var(--tx2)' }) }}
+          >
+            {t.label}
+            {t.id === 'installed' && plugins ? <span style={{ marginLeft: 6, color: 'var(--tx3)' }}>{plugins.length}</span> : null}
+          </button>
+        ))}
+      </span>
+    </div>
+  )
+
+  if (tab !== 'installed')
+    return (
+      <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--panel)' }}>
+        {tabs}
+        {tab === 'discover' ? (
+          <DiscoverPanel version={catalogVersion} onChanged={() => setAttempt((a) => a + 1)} />
+        ) : (
+          <MarketplacesPanel
+            onChanged={() => {
+              setCatalogVersion((v) => v + 1)
+              setAttempt((a) => a + 1)
+            }}
+          />
+        )}
+      </main>
+    )
+
   return (
-    <main style={{ flex: 1, minWidth: 0, display: 'flex', background: 'var(--panel)' }}>
+    <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--panel)' }}>
+      {tabs}
+      <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
       <section style={{ width: 360, flexShrink: 0, borderRight: '1px solid var(--line)', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
         <div className="drag" style={{ padding: '22px 16px 10px 20px', display: 'flex', alignItems: 'center', gap: 10 }}>
-          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: '-.01em' }}>Plugins</h1>
-          {plugins && <span style={{ fontSize: 12.5, color: 'var(--tx3)' }}>{plugins.length}</span>}
           <span style={{ flex: 1 }} />
           <button
             aria-label="Refresh"
@@ -313,9 +444,12 @@ export function PluginsPage() {
               <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--tx2)' }}>What it adds</span>
               <Contents id={sel.id} />
             </div>
+
+            <Settings id={sel.id} />
           </div>
         )}
       </section>
+      </div>
 
       {removing && (
         <Confirm

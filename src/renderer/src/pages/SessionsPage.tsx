@@ -3,6 +3,7 @@ import type { SessionStatus, SessionSummary } from '@shared/types'
 import { SESSION_COLS, SessionRow } from '@/components/SessionRow'
 import { SelectChip } from '@/components/Menu'
 import { Icon, PrimaryButton, SecondaryButton } from '@/components/primitives'
+import { canDelete, deleteMany, rangeBetween, type DeleteResult } from '@/data/bulkDelete'
 
 export type LoadState = 'list' | 'loading' | 'empty' | 'error'
 
@@ -105,6 +106,77 @@ function GroupLabel({ children, first }: { children: ReactNode; first?: boolean 
   )
 }
 
+type Dialog = { phase: 'ask' } | { phase: 'busy'; done: number; total: number } | { phase: 'done'; result: DeleteResult }
+
+function DeleteDialog({ dialog, picked, titleOf, onConfirm, onClose }: { dialog: Dialog; picked: SessionSummary[]; titleOf: (id: string) => string; onConfirm: () => void; onClose: () => void }) {
+  const busy = dialog.phase === 'busy'
+  const pinned = picked.filter((s) => s.pinned).length
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || busy) return
+      e.stopPropagation()
+      onClose()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [busy, onClose])
+  return (
+    <div
+      role="presentation"
+      onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}
+      style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: 140, zIndex: 50 }}
+    >
+      <div role="alertdialog" aria-modal="true" style={{ width: 500, background: 'var(--panel)', borderRadius: 12, boxShadow: 'var(--pop)', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {dialog.phase === 'done' ? (
+          <>
+            <div style={{ fontSize: 15, fontWeight: 600 }}>
+              Deleted {dialog.result.deleted.length}, {dialog.result.failed.length} could not be deleted
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 220, overflow: 'auto' }}>
+              {dialog.result.failed.map((f) => (
+                <div key={f.id} style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+                  <span style={{ fontWeight: 500 }}>{titleOf(f.id)}</span>
+                  <span style={{ color: 'var(--err)' }}> · {f.message}</span>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <div style={{ fontSize: 15, fontWeight: 600 }}>{`Delete ${picked.length} session${picked.length === 1 ? '' : 's'}?`}</div>
+            <div style={{ fontSize: 13, lineHeight: 1.55, color: 'var(--tx2)' }}>
+              Each one is deleted from this Mac: the conversation file, its subagent transcripts, file history and its prompts in Claude Code’s history. They disappear from Kokpit, search and{' '}
+              <span style={{ font: "12px 'Geist Mono',monospace" }}>claude --resume</span>. This can’t be undone.
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12.5, color: 'var(--tx)' }}>
+              {picked.slice(0, 5).map((s) => (
+                <span key={s.id} style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {s.title}
+                </span>
+              ))}
+              {picked.length > 5 && <span style={{ color: 'var(--tx3)' }}>and {picked.length - 5} more</span>}
+            </div>
+            {pinned > 0 && <div style={{ fontSize: 12.5, color: 'var(--wait-tx)' }}>{pinned === 1 ? '1 of them is pinned.' : `${pinned} of them are pinned.`}</div>}
+          </>
+        )}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+          {busy && <span style={{ flex: 1, fontSize: 12.5, color: 'var(--tx3)' }}>{`Deleting ${dialog.done} of ${dialog.total}…`}</span>}
+          {dialog.phase !== 'busy' && (
+            <button autoFocus onClick={onClose} style={{ height: 32, padding: '0 12px', borderRadius: 7, fontSize: 12.5, fontWeight: 500, color: 'var(--tx2)' }}>
+              {dialog.phase === 'done' ? 'Close' : 'Cancel'}
+            </button>
+          )}
+          {dialog.phase === 'ask' && (
+            <button onClick={onConfirm} style={{ height: 32, padding: '0 14px', borderRadius: 7, fontSize: 12.5, fontWeight: 500, background: 'var(--err)', color: '#fff' }}>
+              {`Delete ${picked.length} session${picked.length === 1 ? '' : 's'}`}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function SessionsPage({
   sessions,
   state,
@@ -114,6 +186,7 @@ export function SessionsPage({
   onAllow,
   onArchive,
   onUnarchive,
+  onDelete,
   onPin,
   pinOrder = [],
   onReorderPins,
@@ -130,6 +203,7 @@ export function SessionsPage({
   onAllow: (id: string, askId?: string) => void
   onArchive: (id: string) => void
   onUnarchive?: (id: string) => void
+  onDelete?: (id: string) => Promise<void>
   onPin: (id: string) => void
   pinOrder?: string[]
   onReorderPins?: (ids: string[]) => void
@@ -139,7 +213,6 @@ export function SessionsPage({
   onViewLogs: () => void
 }) {
   const [tab, setTab] = useState<Tab>('all')
-  const [jira, setJira] = useState('')
   const [tag, setTag] = useState('')
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -161,7 +234,6 @@ export function SessionsPage({
     return c
   }, [scoped])
 
-  const jiraKeys = useMemo(() => [...new Set(scoped.map((s) => s.jira).filter(Boolean))].sort(), [scoped])
   const tagNames = useMemo(() => [...new Set(sessions.flatMap((s) => (s.tags ?? []).map((t) => t.name)))].sort((a, b) => a.localeCompare(b)), [sessions])
   const activeTag = tagNames.includes(tag) ? tag : ''
 
@@ -171,12 +243,11 @@ export function SessionsPage({
       .filter(
         (s) =>
           (tab === 'all' || s.status === tab) &&
-          (!jira || s.jira === jira) &&
           (!activeTag || !!s.tags?.some((t) => t.name === activeTag)) &&
           (!q || s.title.toLowerCase().includes(q))
       )
       .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (a.pinned && b.pinned ? pinOrder.indexOf(a.id) - pinOrder.indexOf(b.id) : 0))
-  }, [sessions, scoped, tab, jira, activeTag, query, pinOrder])
+  }, [sessions, scoped, tab, activeTag, query, pinOrder])
   const [drag, setDrag] = useState<{ id: string; over?: string } | null>(null)
   const [undo, setUndo] = useState<{ id: string; title: string } | null>(null)
   useEffect(() => {
@@ -192,6 +263,33 @@ export function SessionsPage({
 
   const selected = rows.find((r) => r.id === selectedId) ?? null
 
+  const [checked, setChecked] = useState<Set<string>>(() => new Set())
+  const [dialog, setDialog] = useState<Dialog | null>(null)
+  const lastChecked = useRef<string | null>(null)
+  const headerCheck = useRef<HTMLInputElement>(null)
+  const picked = useMemo(() => rows.filter((r) => checked.has(r.id) && canDelete(r.status)), [rows, checked])
+  const pickable = useMemo(() => rows.filter((r) => canDelete(r.status)), [rows])
+  const toggleCheck = (id: string, shift: boolean) =>
+    setChecked((prev) => {
+      const next = new Set(prev)
+      const ids = shift && lastChecked.current ? rangeBetween(rows.map((r) => r.id), lastChecked.current, id).filter((x) => canDelete(rows.find((r) => r.id === x)?.status ?? 'running')) : [id]
+      const on = !prev.has(id)
+      for (const x of ids) on ? next.add(x) : next.delete(x)
+      return next
+    })
+  const allPicked = pickable.length > 0 && picked.length === pickable.length
+  useEffect(() => {
+    if (headerCheck.current) headerCheck.current.indeterminate = picked.length > 0 && !allPicked
+  }, [picked.length, allPicked])
+  const runDelete = async () => {
+    if (!onDelete) return
+    const ids = picked.map((s) => s.id)
+    setDialog({ phase: 'busy', done: 0, total: ids.length })
+    const result = await deleteMany(ids, onDelete, (done) => setDialog({ phase: 'busy', done, total: ids.length }))
+    setChecked((prev) => new Set([...prev].filter((id) => !result.deleted.includes(id))))
+    setDialog(result.failed.length ? { phase: 'done', result } : null)
+  }
+
   useEffect(() => {
     if (!selectedId) return
     const el = listRef.current?.querySelector<HTMLElement>(`[data-session-id="${CSS.escape(selectedId)}"]`)
@@ -203,6 +301,11 @@ export function SessionsPage({
     if (state !== 'list') return
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement
+      if (dialog) return
+      if (e.key === 'Escape' && picked.length && target.tagName !== 'INPUT') {
+        setChecked(new Set())
+        return
+      }
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) {
         if (e.key === 'Escape' && target === filterRef.current) filterRef.current?.blur()
         return
@@ -238,7 +341,7 @@ export function SessionsPage({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [state, rows, selectedId, selected, onOpen, onAllow, onArchive, onPin])
+  }, [state, rows, selectedId, selected, onOpen, onAllow, onArchive, onPin, dialog, picked.length])
 
   const isList = state === 'list'
 
@@ -342,12 +445,6 @@ export function SessionsPage({
             )
           })}
         </div>
-        <SelectChip
-          label="Jira task"
-          value={jira}
-          onChange={setJira}
-          options={[{ value: '', label: 'Any' }, ...jiraKeys.map((k) => ({ value: k, label: k }))]}
-        />
         {tagNames.length > 0 && (
           <SelectChip label="Tag" value={activeTag} onChange={setTag} options={[{ value: '', label: 'Any' }, ...tagNames.map((n) => ({ value: n, label: n }))]} />
         )}
@@ -389,8 +486,29 @@ export function SessionsPage({
         </label>
       </div>
 
+      {isList && onDelete && picked.length > 0 && (
+        <div role="toolbar" aria-label="Selected sessions" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 28px', fontSize: 12.5, background: 'var(--sel)', borderTop: '1px solid var(--line)' }}>
+          <span style={{ fontWeight: 500 }}>{picked.length} selected</span>
+          {!allPicked && (
+            <button onClick={() => setChecked(new Set(pickable.map((r) => r.id)))} style={{ color: 'var(--tx2)', cursor: 'pointer' }}>
+              Select all {pickable.length}
+            </button>
+          )}
+          <button onClick={() => setChecked(new Set())} style={{ color: 'var(--tx2)', cursor: 'pointer' }}>
+            Clear
+          </button>
+          <span style={{ flex: 1 }} />
+          <button
+            onClick={() => setDialog({ phase: 'ask' })}
+            style={{ height: 28, padding: '0 12px', borderRadius: 7, fontSize: 12.5, fontWeight: 500, background: 'var(--err)', color: '#fff', cursor: 'pointer' }}
+          >
+            Delete {picked.length}
+          </button>
+        </div>
+      )}
       <div
         style={{
+          position: 'relative',
           display: 'grid',
           gridTemplateColumns: SESSION_COLS,
           columnGap: 16,
@@ -401,6 +519,17 @@ export function SessionsPage({
           borderBottom: '1px solid var(--line)'
         }}
       >
+        {isList && onDelete && pickable.length > 0 && (
+          <input
+            ref={headerCheck}
+            type="checkbox"
+            aria-label="Select all sessions"
+            title="Select all"
+            checked={allPicked}
+            onChange={() => setChecked(allPicked ? new Set() : new Set(pickable.map((r) => r.id)))}
+            style={{ position: 'absolute', left: 7, top: '50%', transform: 'translateY(-50%)', margin: 0, accentColor: 'var(--tx)', cursor: 'pointer' }}
+          />
+        )}
         <span />
         <span>Session</span>
         <span>Jira</span>
@@ -416,6 +545,7 @@ export function SessionsPage({
               {i === 0 && s.pinned && <GroupLabel first>Pinned</GroupLabel>}
               {!s.pinned && rows[i - 1]?.pinned && <GroupLabel>Others</GroupLabel>}
               <div
+                className={`sel-wrap${picked.length ? ' any' : ''}`}
                 draggable={!!s.pinned && !!onReorderPins}
                 onDragStart={(e) => {
                   e.dataTransfer.effectAllowed = 'move'
@@ -432,11 +562,29 @@ export function SessionsPage({
                 }}
                 onDragEnd={() => setDrag(null)}
                 style={{
+                  position: 'relative',
                   flexShrink: 0,
                   opacity: drag?.id === s.id ? 0.5 : 1,
                   boxShadow: drag?.over === s.id && drag.id !== s.id ? `inset 0 ${rows.findIndex((r) => r.id === drag.id) < i ? -2 : 2}px 0 var(--tx)` : undefined
                 }}
               >
+                {onDelete && (
+                  <input
+                    type="checkbox"
+                    className="row-check"
+                    aria-label={`Select ${s.title}`}
+                    title={canDelete(s.status) ? 'Select' : 'Stop this session first to delete it'}
+                    checked={checked.has(s.id) && canDelete(s.status)}
+                    disabled={!canDelete(s.status)}
+                    onChange={() => undefined}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      toggleCheck(s.id, e.shiftKey)
+                      lastChecked.current = s.id
+                    }}
+                    style={{ position: 'absolute', left: 7, top: '50%', transform: 'translateY(-50%)', zIndex: 2, margin: 0, accentColor: 'var(--tx)', cursor: canDelete(s.status) ? 'pointer' : 'not-allowed' }}
+                  />
+                )}
                 <SessionRow
                   s={s}
                   selected={s.id === selectedId}
@@ -603,6 +751,15 @@ export function SessionsPage({
         <span style={{ flex: 1 }} />
         {isList && <span>{footer ?? `Today · ${sessions.length} sessions · $${total.toFixed(2)}`}</span>}
       </div>
+      {dialog && (
+        <DeleteDialog
+          dialog={dialog}
+          picked={picked}
+          titleOf={(id) => sessions.find((x) => x.id === id)?.title ?? id}
+          onConfirm={() => void runDelete()}
+          onClose={() => setDialog(null)}
+        />
+      )}
     </main>
   )
 }

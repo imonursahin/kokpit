@@ -184,6 +184,11 @@ button {
 
 .step-row:hover,
 .menu-item:hover { background: var(--hover) }
+.row-check { opacity: 0 }
+.sel-wrap:hover .row-check,
+.sel-wrap.any .row-check,
+.row-check:focus-visible,
+.row-check:checked { opacity: 1 }
 .row-pin { opacity: 0 }
 .menu-item:hover .row-pin,
 .row-pin:focus-visible,
@@ -227,3 +232,10 @@ textarea.bare::placeholder { color: var(--tx3) }
 .tok-emphasis { font-style: italic }
 .tok-meta { color: var(--tx2) }
 .tok-invalid { color: var(--err) }
+
+.nav-row .nav-hint { display: none; }
+.nav-row:hover .nav-hint, .nav-row:focus-visible .nav-hint { display: inline; }
+.nav-row:hover .nav-count, .nav-row:focus-visible .nav-count { display: none; }
+.nav-row .nav-hint-only { display: inline; visibility: hidden; }
+.nav-row:hover .nav-hint-only, .nav-row:focus-visible .nav-hint-only { visibility: visible; }
+.nav-section:hover { color: var(--tx2); }

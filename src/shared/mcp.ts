@@ -12,6 +12,7 @@ export type McpServerInfo = {
   version: string
   removable: boolean
   canLogin: boolean
+  toolNames: string[]
 }
 
 export type McpAddInput = {
@@ -19,4 +20,9 @@ export type McpAddInput = {
   transport: 'http' | 'sse' | 'stdio'
   target: string
   scope: 'user' | 'local' | 'project'
+  env?: Record<string, string>
+  headers?: Record<string, string>
+  json?: string
 }
+
+export type DesktopServer = { name: string; target: string; envKeys: string[] }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { McpAddInput, McpServerInfo, McpStatus } from '@shared/mcp'
+import type { DesktopServer, McpAddInput, McpServerInfo, McpStatus } from '@shared/mcp'
 import { Icon, PrimaryButton } from '@/components/primitives'
 import { TerminalModal } from '@/components/TerminalModal'
 
@@ -76,7 +76,7 @@ export function Action({ children, onClick, danger, busy, disabled, title }: { c
   )
 }
 
-export function Confirm({ title, body, action, onCancel, onConfirm }: { title: string; body: ReactNode; action: string; onCancel: () => void; onConfirm: () => void }) {
+export function Confirm({ title, body, action, onCancel, onConfirm, tone = 'danger' }: { title: string; body: ReactNode; action: string; onCancel: () => void; onConfirm: () => void; tone?: 'danger' | 'primary' }) {
   return (
     <div
       role="presentation"
@@ -95,7 +95,7 @@ export function Confirm({ title, body, action, onCancel, onConfirm }: { title: s
           <button autoFocus onClick={onCancel} style={{ height: 32, padding: '0 12px', borderRadius: 7, fontSize: 12.5, fontWeight: 500, color: 'var(--tx2)' }}>
             Cancel
           </button>
-          <button onClick={onConfirm} style={{ height: 32, padding: '0 14px', borderRadius: 7, fontSize: 12.5, fontWeight: 500, background: 'var(--err)', color: '#fff' }}>
+          <button onClick={onConfirm} style={{ height: 32, padding: '0 14px', borderRadius: 7, fontSize: 12.5, fontWeight: 500, background: tone === 'danger' ? 'var(--err)' : 'var(--tx)', color: tone === 'danger' ? '#fff' : 'var(--panel)' }}>
             {action}
           </button>
         </div>
@@ -104,8 +104,119 @@ export function Confirm({ title, body, action, onCancel, onConfirm }: { title: s
   )
 }
 
+export type Pair = { key: string; value: string }
+
+export function pairsToRecord(pairs: Pair[]): Record<string, string> | undefined {
+  const rows = pairs.filter((p) => p.key.trim())
+  return rows.length ? Object.fromEntries(rows.map((p) => [p.key.trim(), p.value])) : undefined
+}
+
+function PairsEditor({ label, keyPlaceholder, pairs, onChange, secret }: { label: string; keyPlaceholder: string; pairs: Pair[]; onChange: (p: Pair[]) => void; secret?: boolean }) {
+  const cell = { height: 30, padding: '0 8px', border: '1px solid var(--line)', borderRadius: 6, background: 'var(--panel)', color: 'var(--tx)', font: `12.5px ${MONO}`, minWidth: 0 } as const
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center' }}>
+        <span style={{ fontSize: 12.5, fontWeight: 500 }}>{label}</span>
+        <span style={{ flex: 1 }} />
+        <button onClick={() => onChange([...pairs, { key: '', value: '' }])} style={{ fontSize: 12.5, color: 'var(--tx2)' }}>
+          + Add
+        </button>
+      </div>
+      {pairs.map((p, i) => (
+        <div key={i} style={{ display: 'flex', gap: 6 }}>
+          <input aria-label={`${label} name`} value={p.key} placeholder={keyPlaceholder} onChange={(e) => onChange(pairs.map((x, n) => (n === i ? { ...x, key: e.target.value } : x)))} style={{ ...cell, width: 150 }} />
+          <input
+            aria-label={`${label} value`}
+            type={secret ? 'password' : 'text'}
+            autoComplete="off"
+            value={p.value}
+            placeholder="value"
+            onChange={(e) => onChange(pairs.map((x, n) => (n === i ? { ...x, value: e.target.value } : x)))}
+            style={{ ...cell, flex: 1 }}
+          />
+          <button aria-label="Remove row" onClick={() => onChange(pairs.filter((_, n) => n !== i))} style={{ display: 'flex', alignItems: 'center' }}>
+            <Icon name="close" size={16} color="var(--tx3)" />
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function ImportDialog({ onCancel, onDone }: { onCancel: () => void; onDone: (text: string) => void }) {
+  const api = window.kokpit
+  const [list, setList] = useState<DesktopServer[] | null>(null)
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    api?.mcp
+      .desktopServers()
+      .then((l) => {
+        setList(l)
+        setPicked(new Set(l.map((s) => s.name)))
+      })
+      .catch((err: Error) => setError(err.message))
+  }, [api])
+  const submit = () => {
+    if (busy || !picked.size) return
+    setBusy(true)
+    setError('')
+    api!.mcp
+      .importDesktop([...picked])
+      .then(onDone)
+      .catch((err: Error) => setError(err.message))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <div role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onCancel()} style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: 110, zIndex: 50 }}>
+      <div role="dialog" aria-modal="true" onKeyDown={(e) => e.key === 'Escape' && onCancel()} style={{ width: 520, background: 'var(--panel)', borderRadius: 12, boxShadow: 'var(--pop)', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ fontSize: 15, fontWeight: 600 }}>Import from Claude Desktop</div>
+        <div style={{ fontSize: 12.5, color: 'var(--tx3)', lineHeight: 1.5 }}>Copies the servers you set up in Claude Desktop to your user config. Their variable values are copied as they are and not shown here.</div>
+        {!list && !error && <div style={{ fontSize: 12.5, color: 'var(--tx3)' }}>Reading the Claude Desktop config…</div>}
+        {list && list.length === 0 && <div style={{ fontSize: 12.5, color: 'var(--tx2)' }}>No command-based MCP servers found in Claude Desktop.</div>}
+        {list?.map((s) => (
+          <label key={s.name} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 13 }}>
+            <input
+              type="checkbox"
+              checked={picked.has(s.name)}
+              onChange={(e) =>
+                setPicked((prev) => {
+                  const next = new Set(prev)
+                  if (e.target.checked) next.add(s.name)
+                  else next.delete(s.name)
+                  return next
+                })
+              }
+              style={{ marginTop: 3 }}
+            />
+            <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+              <span style={{ fontWeight: 500 }}>{s.name}</span>
+              <span style={{ font: `11.5px ${MONO}`, color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.target}</span>
+              {s.envKeys.length > 0 && <span style={{ fontSize: 11.5, color: 'var(--tx3)' }}>Variables: {s.envKeys.join(', ')}</span>}
+            </span>
+          </label>
+        ))}
+        {error && <div className="selectable" style={{ fontSize: 12.5, color: 'var(--err)' }}>{error}</div>}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <button onClick={onCancel} style={{ height: 32, padding: '0 12px', borderRadius: 7, fontSize: 12.5, fontWeight: 500, color: 'var(--tx2)' }}>
+            Cancel
+          </button>
+          <PrimaryButton onClick={submit} style={{ borderRadius: 7, fontSize: 12.5 }}>
+            {busy ? 'Importing…' : `Import ${picked.size || ''}`.trim()}
+          </PrimaryButton>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function AddDialog({ onCancel, onAdd }: { onCancel: () => void; onAdd: (input: McpAddInput) => Promise<void> }) {
   const [input, setInput] = useState<McpAddInput>({ name: '', transport: 'http', target: '', scope: 'user' })
+  const [mode, setMode] = useState<'form' | 'json'>('form')
+  const [json, setJson] = useState('')
+  const [env, setEnv] = useState<Pair[]>([])
+  const [headers, setHeaders] = useState<Pair[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const field = { height: 34, padding: '0 10px', border: '1px solid var(--line)', borderRadius: 7, background: 'var(--panel)', color: 'var(--tx)', font: `13px ${MONO}` } as const
@@ -113,7 +224,7 @@ function AddDialog({ onCancel, onAdd }: { onCancel: () => void; onAdd: (input: M
     if (busy) return
     setBusy(true)
     setError(null)
-    onAdd(input)
+    onAdd(mode === 'json' ? { ...input, json } : { ...input, env: input.transport === 'stdio' ? pairsToRecord(env) : undefined, headers: input.transport === 'stdio' ? undefined : pairsToRecord(headers) })
       .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
       .finally(() => setBusy(false))
   }
@@ -132,11 +243,27 @@ function AddDialog({ onCancel, onAdd }: { onCancel: () => void; onAdd: (input: M
         }}
         style={{ width: 520, background: 'var(--panel)', borderRadius: 12, boxShadow: 'var(--pop)', padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}
       >
-        <div style={{ fontSize: 15, fontWeight: 600 }}>Add MCP server</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <span style={{ fontSize: 15, fontWeight: 600 }}>Add MCP server</span>
+          <span style={{ flex: 1 }} />
+          <span role="tablist" style={{ display: 'inline-flex', gap: 2, padding: 2, background: 'var(--hover)', borderRadius: 8, fontSize: 12.5 }}>
+            {(
+              [
+                ['form', 'Form'],
+                ['json', 'Paste JSON']
+              ] as const
+            ).map(([id, label]) => (
+              <button key={id} role="tab" aria-selected={mode === id} onClick={() => setMode(id)} style={{ height: 24, padding: '0 10px', borderRadius: 6, ...(mode === id ? { background: 'var(--panel)', boxShadow: '0 0 0 1px var(--line)', fontWeight: 500 } : { color: 'var(--tx2)' }) }}>
+                {label}
+              </button>
+            ))}
+          </span>
+        </div>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, fontWeight: 500 }}>
           Name
           <input autoFocus value={input.name} placeholder="sentry" onChange={(e) => setInput({ ...input, name: e.target.value })} style={field} />
         </label>
+        {mode === 'form' && (
         <div style={{ display: 'flex', gap: 10 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, fontWeight: 500, flex: 1 }}>
             Type
@@ -154,6 +281,29 @@ function AddDialog({ onCancel, onAdd }: { onCancel: () => void; onAdd: (input: M
             </select>
           </label>
         </div>
+        )}
+        {mode === 'json' && (
+          <>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, fontWeight: 500 }}>
+              Scope
+              <select value={input.scope} onChange={(e) => setInput({ ...input, scope: e.target.value as McpAddInput['scope'] })} style={field}>
+                <option value="user">User · every project</option>
+                <option value="local">Local · home folder only</option>
+              </select>
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, fontWeight: 500 }}>
+              Server JSON
+              <textarea
+                value={json}
+                onChange={(e) => setJson(e.target.value)}
+                spellCheck={false}
+                placeholder={'{ "type": "http", "url": "https://mcp.example.com/mcp", "headers": { "X-Api-Key": "…" } }'}
+                style={{ ...field, height: 120, padding: 10, resize: 'vertical', fontSize: 12.5 }}
+              />
+            </label>
+          </>
+        )}
+        {mode === 'form' && (
         <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, fontWeight: 500 }}>
           {input.transport === 'stdio' ? 'Command' : 'URL'}
           <input
@@ -163,7 +313,10 @@ function AddDialog({ onCancel, onAdd }: { onCancel: () => void; onAdd: (input: M
             style={field}
           />
         </label>
-        {error && <div style={{ fontSize: 12.5, color: 'var(--err)' }}>{error}</div>}
+        )}
+        {mode === 'form' && input.transport === 'stdio' && <PairsEditor label="Environment variables" keyPlaceholder="API_KEY" pairs={env} onChange={setEnv} secret />}
+        {mode === 'form' && input.transport !== 'stdio' && <PairsEditor label="Headers" keyPlaceholder="Authorization" pairs={headers} onChange={setHeaders} secret />}
+        {error && <div className="selectable" style={{ fontSize: 12.5, color: 'var(--err)' }}>{error}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <button onClick={onCancel} style={{ height: 32, padding: '0 12px', borderRadius: 7, fontSize: 12.5, fontWeight: 500, color: 'var(--tx2)' }}>
             Cancel
@@ -187,6 +340,8 @@ export function McpPage({ fileEditor }: { fileEditor: ReactNode }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [removing, setRemoving] = useState<McpServerInfo | null>(null)
   const [adding, setAdding] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [open, setOpen] = useState<string | null>(null)
   const [loginFor, setLoginFor] = useState<string | null>(null)
   const startLogin = useCallback(
     (cols: number, rows: number) => (loginFor && api ? api.terminal.mcpLogin(loginFor, cols, rows) : Promise.reject(new Error('Not available'))),
@@ -257,6 +412,13 @@ export function McpPage({ fileEditor }: { fileEditor: ReactNode }) {
               <Icon name="refresh" size={17} color={loading ? 'var(--run)' : 'var(--tx2)'} style={loading ? { animation: 'dcspin .9s linear infinite' } : undefined} />
               {loading ? 'Checking…' : 'Refresh'}
             </button>
+            <button
+              onClick={() => setImporting(true)}
+              style={{ display: 'flex', alignItems: 'center', gap: 6, height: 28, padding: '0 10px', borderRadius: 7, border: '1px solid var(--line)', fontSize: 12.5, color: 'var(--tx2)' }}
+            >
+              <Icon name="download" size={17} color="var(--tx2)" />
+              Import from Claude Desktop
+            </button>
             <PrimaryButton icon="add" onClick={() => setAdding(true)}>
               Add server
             </PrimaryButton>
@@ -317,8 +479,8 @@ export function McpPage({ fileEditor }: { fileEditor: ReactNode }) {
             </div>
           )}
           {servers?.map((s) => (
+            <div key={`${s.source}:${s.name}`}>
             <div
-              key={`${s.source}:${s.name}`}
               style={{
                 display: 'grid',
                 gridTemplateColumns: COLS,
@@ -332,8 +494,18 @@ export function McpPage({ fileEditor }: { fileEditor: ReactNode }) {
               <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <span style={{ fontWeight: 500, fontSize: 13.5 }}>{s.name}</span>
                 <span className="selectable" style={{ font: `11.5px ${MONO}`, color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {[s.transport, s.target, s.status === 'connected' ? `${s.tools} tools` : ''].filter(Boolean).join(' · ')}
+                  {[s.transport, s.target].filter(Boolean).join(' · ')}
                 </span>
+                {s.status === 'connected' && s.toolNames.length > 0 && (
+                  <button
+                    onClick={() => setOpen(open === `${s.source}:${s.name}` ? null : `${s.source}:${s.name}`)}
+                    aria-expanded={open === `${s.source}:${s.name}`}
+                    style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 12, color: 'var(--tx2)' }}
+                  >
+                    <Icon name={open === `${s.source}:${s.name}` ? 'expand_more' : 'chevron_right'} size={16} color="var(--tx3)" />
+                    {s.toolNames.length} tool{s.toolNames.length === 1 ? '' : 's'}
+                  </button>
+                )}
                 {s.error && <span style={{ fontSize: 12, color: 'var(--err)' }}>{s.error}</span>}
               </div>
               <div>
@@ -374,6 +546,16 @@ export function McpPage({ fileEditor }: { fileEditor: ReactNode }) {
                 )}
               </div>
             </div>
+            {open === `${s.source}:${s.name}` && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '0 28px 14px 28px', borderBottom: '1px solid var(--line-soft)' }}>
+                {s.toolNames.map((t) => (
+                  <span key={t} className="selectable" style={{ height: 24, display: 'inline-flex', alignItems: 'center', padding: '0 9px', borderRadius: 6, background: 'var(--hover)', font: `12px ${MONO}` }}>
+                    {t}
+                  </span>
+                ))}
+              </div>
+            )}
+            </div>
           ))}
         </div>
       )}
@@ -405,6 +587,16 @@ export function McpPage({ fileEditor }: { fileEditor: ReactNode }) {
             const name = loginFor
             setLoginFor(null)
             if (code === 0) setMsg({ tone: 'ok', text: `${name}: signed in` })
+            setAttempt((a) => a + 1)
+          }}
+        />
+      )}
+      {importing && (
+        <ImportDialog
+          onCancel={() => setImporting(false)}
+          onDone={(text) => {
+            setImporting(false)
+            setMsg({ tone: 'ok', text })
             setAttempt((a) => a + 1)
           }}
         />

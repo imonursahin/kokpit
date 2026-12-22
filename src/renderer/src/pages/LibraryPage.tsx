@@ -4,6 +4,7 @@ import { Icon, Kbd, PrimaryButton, SecondaryButton } from '@/components/primitiv
 import { Markdown } from '@/components/Markdown'
 import { CodeEditor, type CodeLanguage } from '@/components/CodeEditor'
 import { libraryApi, type LibraryApi } from '@/data/libraryApi'
+import { groupLibrary } from '@/data/libraryList'
 import type { LibraryEntry, LibraryFormat, LibraryKind, LibraryListing } from '@shared/library'
 import { MOCK_LIBRARY, libraryPath, type LibraryItem, type LibrarySection } from '@/mock/library'
 
@@ -572,6 +573,7 @@ function Library({
   const [saveError, setSaveError] = useState<{ id: string; message: string } | null>(null)
   const [mcpError, setMcpError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [query, setQuery] = useState('')
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [uploadNote, setUploadNote] = useState<{ text: string; error: boolean } | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -733,6 +735,15 @@ function Library({
     return () => window.removeEventListener('keydown', onKey, true)
   }, [creating, addingFile, save, toggle, startNew, format])
 
+  const groups = groupLibrary(section.items, query)
+  const showHeads = groups.length > 1 || groups[0]?.key !== ''
+  type Row = { head: string; count: number; key: string } | { head?: undefined; it: Item }
+  const rows: Row[] = groups.flatMap((g) => [
+    ...(showHeads ? [{ head: g.label, count: g.items.length, key: `head:${g.key}` }] : []),
+    ...g.items.flatMap((root) => [root, ...section.items.filter((x) => x.parent && x.parent === root.absPath)]).map((it) => ({ it }))
+  ])
+  const rootCount = section.items.filter((it) => !it.parent).length
+  const searching = query.trim() !== ''
   const list = (
     <section
       style={{
@@ -810,6 +821,26 @@ function Library({
           {uploadNote.text}
         </div>
       )}
+      {load.state === 'ready' && rootCount > 0 && (
+        <div style={{ padding: '0 16px 10px', position: 'relative' }}>
+          <Icon name="search" size={16} color="var(--tx3)" style={{ position: 'absolute', left: 26, top: 8 }} />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setQuery('')
+            }}
+            placeholder={`Search ${section.title.toLowerCase()}`}
+            aria-label={`Search ${section.title.toLowerCase()}`}
+            style={{ width: '100%', height: 32, padding: '0 28px 0 32px', borderRadius: 8, border: '1px solid var(--line)', background: 'var(--panel)', fontSize: 13, color: 'var(--tx)', outline: 'none' }}
+          />
+          {searching && (
+            <button onClick={() => setQuery('')} aria-label="Clear search" style={{ position: 'absolute', right: 24, top: 7, display: 'flex' }}>
+              <Icon name="close" size={16} color="var(--tx3)" />
+            </button>
+          )}
+        </div>
+      )}
       <div
         style={{
           flex: 1,
@@ -860,7 +891,27 @@ function Library({
             )}
           </div>
         )}
-        {section.items.map((it) => {
+        {load.state === 'ready' && rootCount === 0 && kind !== 'mcp' && kind !== 'instructions' && (
+          <div style={{ padding: '18px 12px', display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-start', fontSize: 12.5, lineHeight: 1.5, color: 'var(--tx2)' }}>
+            <span>No {section.title.toLowerCase()} yet.</span>
+            {startNew && <SecondaryButton onClick={startNew}>New {section.noun}</SecondaryButton>}
+          </div>
+        )}
+        {load.state === 'ready' && rootCount > 0 && rows.length === 0 && (
+          <div style={{ padding: '18px 12px', display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-start', fontSize: 12.5, color: 'var(--tx2)' }}>
+            <span>Nothing matches “{query.trim()}”.</span>
+            <SecondaryButton onClick={() => setQuery('')}>Clear search</SecondaryButton>
+          </div>
+        )}
+        {rows.map((row) => {
+          if (row.head !== undefined)
+            return (
+              <div key={row.key} style={{ flexShrink: 0, display: 'flex', alignItems: 'baseline', gap: 6, padding: '12px 12px 4px', fontSize: 11.5, fontWeight: 600, letterSpacing: '.02em', textTransform: 'uppercase', color: 'var(--tx3)' }}>
+                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{row.head}</span>
+                <span style={{ fontWeight: 400 }}>{row.count}</span>
+              </div>
+            )
+          const it = row.it
           const on = it.id === sel?.id
           if (it.parent && it.parent !== skillOf) return null
           if (it.parent)
@@ -919,12 +970,15 @@ function Library({
                 {it.draft !== it.body && (
                   <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--wait)', flexShrink: 0 }} />
                 )}
-                {files > 0 && (
-                  <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11.5, color: 'var(--tx3)', flexShrink: 0 }}>
-                    <Icon name="folder" size={14} color="var(--tx3)" />
-                    {files}
-                  </span>
-                )}
+                <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--tx3)', flexShrink: 0 }}>
+                  {it.uses > 0 && <span title={`Used in ${it.uses} session${it.uses === 1 ? '' : 's'} this week`}>{it.uses}×</span>}
+                  {files > 0 && (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                      <Icon name="folder" size={14} color="var(--tx3)" />
+                      {files}
+                    </span>
+                  )}
+                </span>
               </div>
               {it.desc && (
                 <div style={{ fontSize: 12.5, color: 'var(--tx2)', lineHeight: 1.45, textWrap: 'pretty' }}>{it.desc}</div>

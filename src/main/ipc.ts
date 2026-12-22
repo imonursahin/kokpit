@@ -15,8 +15,8 @@ import { Integrations } from './integrations'
 import { Secrets } from './integrations/secrets'
 import { deleteSession, renameSession } from '@anthropic-ai/claude-agent-sdk'
 import { assertSessionId, deleteSessionTraces } from './sessions/delete'
-import { mcpAdd, mcpLogout, mcpRemove, mcpStatus, type McpContext } from './mcp'
-import { pluginAction, pluginDetails, pluginList, pluginUpdates } from './plugins'
+import { desktopServers, mcpAdd, mcpImportDesktop, mcpLogout, mcpRemove, mcpStatus, type McpContext } from './mcp'
+import { marketplaceAdd, marketplaceList, marketplaceRemove, marketplaceUpdate, pluginAction, pluginAvailable, pluginDetails, pluginInstall, pluginList, pluginOptions, pluginSaveOptions, pluginUpdates } from './plugins'
 import { Runner } from './runner'
 import { Terminals } from './terminal'
 import { SessionShells } from './terminal/shells'
@@ -385,10 +385,20 @@ export function registerIpc(
   ipcMain.handle('mcp:logout', (_e, name: unknown) => mcpLogout(mcpCtx(), name))
   ipcMain.handle('mcp:reconnect', (_e, name: unknown) => runner.reconnectMcp(name))
   ipcMain.handle('mcp:add', (_e, input: unknown) => mcpAdd(mcpCtx(), input))
+  ipcMain.handle('mcp:desktopServers', () => desktopServers())
+  ipcMain.handle('mcp:importDesktop', (_e, names: unknown) => mcpImportDesktop(mcpCtx(), names))
   ipcMain.handle('plugins:list', () => pluginList(mcpCtx()))
   ipcMain.handle('app:testSound', () => playDoneSound(app.getPath('userData'), log))
   ipcMain.handle('plugins:details', (_e, id: unknown) => pluginDetails(mcpCtx(), id))
   ipcMain.handle('plugins:updates', (_e, force: unknown) => pluginUpdates(mcpCtx(), force === true))
+  ipcMain.handle('plugins:available', () => pluginAvailable(mcpCtx()))
+  ipcMain.handle('plugins:install', (_e, id: unknown, scope: unknown, projectPath: unknown) => pluginInstall(mcpCtx(), id, scope, projectPath))
+  ipcMain.handle('plugins:options', (_e, id: unknown) => pluginOptions(mcpCtx(), id))
+  ipcMain.handle('plugins:saveOptions', (_e, id: unknown, values: unknown) => pluginSaveOptions(mcpCtx(), id, values))
+  ipcMain.handle('plugins:marketplaces', () => marketplaceList(mcpCtx()))
+  ipcMain.handle('plugins:marketplaceAdd', (_e, source: unknown) => marketplaceAdd(mcpCtx(), source))
+  ipcMain.handle('plugins:marketplaceRemove', (_e, name: unknown) => marketplaceRemove(mcpCtx(), name))
+  ipcMain.handle('plugins:marketplaceUpdate', (_e, name: unknown) => marketplaceUpdate(mcpCtx(), name))
   ipcMain.handle('plugins:act', (_e, action: unknown, id: unknown, scope: unknown, projectPath: unknown) => pluginAction(mcpCtx(), action, id, scope, projectPath))
 
   ipcMain.handle('changes:revert', async (_e, id: unknown, path: unknown) => {
@@ -646,7 +656,7 @@ export function registerIpc(
     watcher?.close()
     ipcMain.removeHandler('sessions:list')
     ipcMain.removeHandler('sessions:detail')
-    for (const ch of ['library:list', 'library:save', 'library:create', 'library:createFile', 'library:import', 'library:delete', 'search:query', 'runner:list', 'runner:start', 'runner:send', 'runner:respond', 'runner:interrupt', 'runner:commands', 'runner:models', 'runner:cancelQueued', 'runner:rewindFiles', 'files:mention', 'shell:run', 'memory:append', 'runner:setMode', 'integrations:status', 'integrations:connectJira', 'integrations:connectGithub', 'integrations:connectGoogle', 'calendar:events', 'integrations:disconnect', 'jira:issues', 'jira:issue', 'github:prs', 'app:user', 'changes:revert', 'github:prsByUrl', 'settings:get', 'settings:update', 'app:info', 'app:openFolder', 'app:keepAwake', 'app:doctor', 'app:planUsage', 'tray:refreshUsage', 'app:testNotification', 'sessions:rebuild', 'dialog:pickFiles', 'plan:save', 'jira:comment', 'github:mine', 'github:counts', 'sessions:rename', 'sessions:delete', 'sessions:subagent', 'sessions:workflow', 'sessions:taskOutput', 'runner:stopTask', 'mcp:status', 'mcp:remove', 'mcp:logout', 'mcp:add', 'term:mcpLogin', 'term:update', 'update:get', 'update:check', 'app:relaunch', 'term:write', 'term:resize', 'term:kill', 'remote:list', 'remote:attach', 'remote:stop', 'remote:start', 'plugins:list', 'plugins:details', 'plugins:act', 'plugins:updates', 'app:testSound', 'mcp:reconnect', 'runner:restart', 'term:shell', 'runner:btw', 'runner:fork', 'changes:diff', 'app:stopLeftovers'])
+    for (const ch of ['library:list', 'library:save', 'library:create', 'library:createFile', 'library:import', 'library:delete', 'search:query', 'runner:list', 'runner:start', 'runner:send', 'runner:respond', 'runner:interrupt', 'runner:commands', 'runner:models', 'runner:cancelQueued', 'runner:rewindFiles', 'files:mention', 'shell:run', 'memory:append', 'runner:setMode', 'integrations:status', 'integrations:connectJira', 'integrations:connectGithub', 'integrations:connectGoogle', 'calendar:events', 'integrations:disconnect', 'jira:issues', 'jira:issue', 'github:prs', 'app:user', 'changes:revert', 'github:prsByUrl', 'settings:get', 'settings:update', 'app:info', 'app:openFolder', 'app:keepAwake', 'app:doctor', 'app:planUsage', 'tray:refreshUsage', 'app:testNotification', 'sessions:rebuild', 'dialog:pickFiles', 'plan:save', 'jira:comment', 'github:mine', 'github:counts', 'sessions:rename', 'sessions:delete', 'sessions:subagent', 'sessions:workflow', 'sessions:taskOutput', 'runner:stopTask', 'mcp:status', 'mcp:remove', 'mcp:logout', 'mcp:add', 'mcp:desktopServers', 'mcp:importDesktop', 'term:mcpLogin', 'term:update', 'update:get', 'update:check', 'app:relaunch', 'term:write', 'term:resize', 'term:kill', 'remote:list', 'remote:attach', 'remote:stop', 'remote:start', 'plugins:list', 'plugins:details', 'plugins:act', 'plugins:updates', 'plugins:available', 'plugins:install', 'plugins:options', 'plugins:saveOptions', 'plugins:marketplaces', 'plugins:marketplaceAdd', 'plugins:marketplaceRemove', 'plugins:marketplaceUpdate', 'app:testSound', 'mcp:reconnect', 'runner:restart', 'term:shell', 'runner:btw', 'runner:fork', 'changes:diff', 'app:stopLeftovers'])
       ipcMain.removeHandler(ch)
     stopAwake?.()
     runner.dispose()
