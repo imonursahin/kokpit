@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { meetingState, meetingsLeft } from '@/data/useCounts'
-import { groupByDay, nextMeeting, nowLineIndex, todayFirst, whenLabel, withEmptyDays } from './CalendarPage'
+import { groupByDay, nextMeeting, nowInEvent, nowLineIndex, todayFirst, whenLabel, withEmptyDays } from './CalendarPage'
 
 const ev = (id: string, start: string, end: string, extra: Record<string, unknown> = {}) => ({ id, title: id, start, end, allDay: false, meetUrl: '', url: '', location: '', response: 'accepted' as const, ...extra })
 
@@ -72,4 +72,15 @@ test('the current time line sits before the first meeting that has not started, 
   expect(nowLineIndex(events.slice(0, 3), now)).toBe(3)
   expect(nowLineIndex([events[0]!], now)).toBe(-1)
   expect(nowLineIndex([], now)).toBe(-1)
+})
+
+test('during a meeting the current time line sits inside that meeting at the elapsed share of it', () => {
+  const now = Date.parse('2026-11-11T12:30:00Z')
+  const lunch = ev('lunch', '2026-11-11T12:00:00Z', '2026-11-11T13:00:00Z')
+  const focus = ev('focus', '2026-11-11T13:00:00Z', '2026-11-11T18:00:00Z')
+  expect(nowInEvent([ev('all', '2026-11-11', '2026-11-12', { allDay: true }), lunch, focus], now)).toEqual({ index: 1, fraction: 0.5 })
+  expect(nowInEvent([ev('long', '2026-11-11T09:00:00Z', '2026-11-11T17:00:00Z'), lunch], now)?.index).toBe(1)
+  expect(nowInEvent([lunch, focus], Date.parse('2026-11-11T13:00:00Z'))).toEqual({ index: 1, fraction: 0 })
+  expect(nowInEvent([focus], now)).toBeNull()
+  expect(nowInEvent([ev('zero', '2026-11-11T12:30:00Z', '2026-11-11T12:30:00Z')], now)).toBeNull()
 })

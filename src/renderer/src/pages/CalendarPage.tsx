@@ -52,6 +52,18 @@ export function nowLineIndex(events: CalendarEvent[], nowMs: number): number {
   return i === -1 ? events.length : i
 }
 
+export function nowInEvent(events: CalendarEvent[], nowMs: number): { index: number; fraction: number } | null {
+  let hit: { index: number; fraction: number } | null = null
+  events.forEach((e, index) => {
+    if (e.allDay) return
+    const start = Date.parse(e.start)
+    const end = Date.parse(e.end)
+    if (!(end > start) || nowMs < start || nowMs >= end) return
+    if (!hit || start >= Date.parse(events[hit.index]!.start)) hit = { index, fraction: (nowMs - start) / (end - start) }
+  })
+  return hit
+}
+
 export function whenLabel(e: CalendarEvent, nowMs: number): { text: string; tone: 'now' | 'soon' | 'past' | '' } {
   if (e.allDay) return { text: '', tone: '' }
   const start = Date.parse(e.start)
@@ -126,7 +138,7 @@ function NowLine({ nowMs }: { nowMs: number }) {
   )
 }
 
-function EventRow({ e, nowMs }: { e: CalendarEvent; nowMs: number }) {
+function EventRow({ e, nowMs, nowFraction }: { e: CalendarEvent; nowMs: number; nowFraction?: number }) {
   const when = whenLabel(e, nowMs)
   const dim = when.tone === 'past' || e.response === 'declined'
   const open = (url: string) => window.open(url, '_blank')
@@ -137,6 +149,7 @@ function EventRow({ e, nowMs }: { e: CalendarEvent; nowMs: number }) {
         gridTemplateColumns: '120px 1fr auto',
         alignItems: 'center',
         columnGap: 16,
+        position: nowFraction === undefined ? undefined : 'relative',
         padding: '10px 28px',
         borderBottom: '1px solid var(--line-soft)',
         background: when.tone === 'now' ? 'var(--ok-bg)' : undefined,
@@ -144,6 +157,11 @@ function EventRow({ e, nowMs }: { e: CalendarEvent; nowMs: number }) {
         opacity: dim ? 0.55 : 1
       }}
     >
+      {nowFraction !== undefined && (
+        <span aria-label="Current time" style={{ position: 'absolute', left: 0, right: 0, top: `${nowFraction * 100}%`, height: 1, background: 'var(--err)', pointerEvents: 'none' }}>
+          <span style={{ position: 'absolute', left: 0, top: -3, width: 7, height: 7, borderRadius: '50%', background: 'var(--err)' }} />
+        </span>
+      )}
       <span style={{ font: "500 12.5px/1.4 'Geist Mono',monospace", color: 'var(--tx2)' }}>
         {e.allDay ? 'All day' : `${time(e.start)}–${time(e.end)}`}
       </span>
@@ -328,13 +346,21 @@ export function CalendarPage({ onConnect }: { onConnect: () => void }) {
             >
               <div style={{ padding: '14px 28px 6px', fontSize: 12, fontWeight: 600, color: isToday(g.day) ? 'var(--tx)' : 'var(--tx2)' }}>{dayTitle(g.day, now)}</div>
               {!g.events.length && <div style={{ padding: '4px 28px 10px', fontSize: 12.5, color: 'var(--tx3)' }}>No meetings</div>}
-              {g.events.map((e, idx) => (
-                <Fragment key={`${e.id}:${e.start}`}>
-                  {isToday(g.day) && idx === nowLineIndex(g.events, now) && <NowLine nowMs={now} />}
-                  <EventRow e={e} nowMs={now} />
-                </Fragment>
-              ))}
-              {isToday(g.day) && nowLineIndex(g.events, now) === g.events.length && <NowLine nowMs={now} />}
+              {(() => {
+                const inside = isToday(g.day) ? nowInEvent(g.events, now) : null
+                const between = isToday(g.day) && !inside ? nowLineIndex(g.events, now) : -1
+                return (
+                  <>
+                    {g.events.map((e, idx) => (
+                      <Fragment key={`${e.id}:${e.start}`}>
+                        {idx === between && <NowLine nowMs={now} />}
+                        <EventRow e={e} nowMs={now} nowFraction={inside?.index === idx ? inside.fraction : undefined} />
+                      </Fragment>
+                    ))}
+                    {between === g.events.length && <NowLine nowMs={now} />}
+                  </>
+                )
+              })()}
             </section>
           ))
         )}
