@@ -35,7 +35,7 @@ import { focusAndNavigate } from './tray'
 import type { KokpitSettings, PlanUsage, UpdateStatus } from '../shared/settings'
 import { SearchIndex } from './search'
 import { relativeTime } from '../shared/time'
-import { buildDetail, buildSubagentDetail, fullFileDiff, readTaskOutput, readWorkflowRun, workingTreeFiles } from './sessions/detail'
+import { buildDetail, buildSubagentDetail, fullFileDiff, readTaskOutput, readToolImage, readWorkflowRun, workingTreeFiles } from './sessions/detail'
 import { revertFile } from './sessions/revert'
 import { KokpitSessions } from './sessions/origin'
 import { liveListStatus, readCliStatuses } from './sessions/live'
@@ -231,6 +231,12 @@ export function registerIpc(
     const item = store.items().find((i) => i.id === id)
     if (!item) throw new Error(`session ${id} not found`)
     return readTaskOutput(item, taskId)
+  })
+  ipcMain.handle('sessions:toolImage', async (_e, id: unknown, toolUseId: unknown, index: unknown) => {
+    if (typeof id !== 'string' || typeof toolUseId !== 'string' || typeof index !== 'number') throw new Error('invalid image request')
+    const item = withLive(store.items()).find((i) => i.id === id)
+    if (!item) throw new Error(`session ${id} not found`)
+    return readToolImage(item, toolUseId, index)
   })
   ipcMain.handle('sessions:detail', async (_e, id: unknown, maxTurns: unknown) => {
     if (typeof id !== 'string') throw new Error('session id must be a string')
@@ -682,7 +688,7 @@ export function registerIpc(
     watcher?.close()
     ipcMain.removeHandler('sessions:list')
     ipcMain.removeHandler('sessions:detail')
-    for (const ch of ['library:list', 'library:save', 'library:create', 'library:createFile', 'library:import', 'library:delete', 'search:query', 'runner:list', 'runner:start', 'runner:send', 'runner:respond', 'runner:interrupt', 'runner:commands', 'runner:models', 'runner:cancelQueued', 'runner:rewindFiles', 'files:mention', 'shell:run', 'memory:append', 'runner:setMode', 'integrations:status', 'integrations:connectJira', 'integrations:connectGithub', 'integrations:connectGoogle', 'calendar:events', 'integrations:disconnect', 'jira:issues', 'jira:issue', 'github:prs', 'app:user', 'changes:revert', 'github:prsByUrl', 'settings:get', 'settings:update', 'settings:export', 'settings:import', 'app:info', 'app:openFolder', 'app:keepAwake', 'app:doctor', 'app:planUsage', 'tray:refreshUsage', 'app:testNotification', 'sessions:rebuild', 'dialog:pickFiles', 'jira:comment', 'github:mine', 'github:counts', 'sessions:rename', 'sessions:delete', 'sessions:subagent', 'sessions:workflow', 'sessions:taskOutput', 'runner:stopTask', 'mcp:status', 'mcp:remove', 'mcp:logout', 'mcp:add', 'mcp:desktopServers', 'mcp:importDesktop', 'term:mcpLogin', 'term:update', 'update:get', 'update:check', 'app:relaunch', 'term:write', 'term:resize', 'term:kill', 'remote:list', 'remote:attach', 'remote:stop', 'remote:start', 'plugins:list', 'plugins:details', 'plugins:act', 'plugins:updates', 'plugins:available', 'plugins:install', 'plugins:options', 'plugins:saveOptions', 'plugins:marketplaces', 'plugins:marketplaceAdd', 'plugins:marketplaceRemove', 'plugins:marketplaceUpdate', 'app:testSound', 'mcp:reconnect', 'runner:restart', 'term:shell', 'runner:btw', 'runner:fork', 'changes:diff', 'changes:fullFile', 'changes:openInEditor', 'app:stopLeftovers'])
+    for (const ch of ['library:list', 'library:save', 'library:create', 'library:createFile', 'library:import', 'library:delete', 'search:query', 'runner:list', 'runner:start', 'runner:send', 'runner:respond', 'runner:interrupt', 'runner:commands', 'runner:models', 'runner:cancelQueued', 'runner:rewindFiles', 'files:mention', 'shell:run', 'memory:append', 'runner:setMode', 'integrations:status', 'integrations:connectJira', 'integrations:connectGithub', 'integrations:connectGoogle', 'calendar:events', 'integrations:disconnect', 'jira:issues', 'jira:issue', 'github:prs', 'app:user', 'changes:revert', 'github:prsByUrl', 'settings:get', 'settings:update', 'settings:export', 'settings:import', 'app:info', 'app:openFolder', 'app:keepAwake', 'app:doctor', 'app:planUsage', 'tray:refreshUsage', 'app:testNotification', 'sessions:rebuild', 'dialog:pickFiles', 'jira:comment', 'github:mine', 'github:counts', 'sessions:rename', 'sessions:delete', 'sessions:subagent', 'sessions:workflow', 'sessions:taskOutput', 'sessions:toolImage', 'runner:stopTask', 'mcp:status', 'mcp:remove', 'mcp:logout', 'mcp:add', 'mcp:desktopServers', 'mcp:importDesktop', 'term:mcpLogin', 'term:update', 'update:get', 'update:check', 'app:relaunch', 'term:write', 'term:resize', 'term:kill', 'remote:list', 'remote:attach', 'remote:stop', 'remote:start', 'plugins:list', 'plugins:details', 'plugins:act', 'plugins:updates', 'plugins:available', 'plugins:install', 'plugins:options', 'plugins:saveOptions', 'plugins:marketplaces', 'plugins:marketplaceAdd', 'plugins:marketplaceRemove', 'plugins:marketplaceUpdate', 'app:testSound', 'mcp:reconnect', 'runner:restart', 'term:shell', 'runner:btw', 'runner:fork', 'changes:diff', 'changes:fullFile', 'changes:openInEditor', 'app:stopLeftovers'])
       ipcMain.removeHandler(ch)
     stopAwake?.()
     runner.dispose()

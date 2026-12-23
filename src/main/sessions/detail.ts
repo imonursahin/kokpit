@@ -136,6 +136,10 @@ function resultText(content: unknown): string {
     .join('\n')
 }
 
+function imageCount(content: unknown): number {
+  return Array.isArray(content) ? content.filter((b) => isObj(b) && b['type'] === 'image').length : 0
+}
+
 export const isRejection = (text: string) => /^The user doesn't want to (proceed|take this action)/.test(text.trim())
 
 function resultMeta(step: DetailStep, text: string, isError: boolean): string {
@@ -479,6 +483,8 @@ export async function buildDetail(item: SessionIndexItem, nowMs = Date.now(), op
           if (!step) continue
           const text = resultText(b['content'])
           const isError = b['is_error'] === true
+          const images = imageCount(b['content'])
+          if (images) step.images = images
           step.state = isError && !isRejection(text) ? 'error' : 'done'
           step.meta = resultMeta(step, text, isError)
           const stopped = stops.get(str(b['tool_use_id']))
@@ -666,7 +672,7 @@ export async function buildDetail(item: SessionIndexItem, nowMs = Date.now(), op
   }
   for (const s of steps.values()) {
     if (s.state === 'running') continue
-    delete s.toolUseId
+    if (!s.images) delete s.toolUseId
     delete s.taskId
     delete s.startedAt
   }
@@ -822,6 +828,51 @@ export async function readTaskOutput(item: SessionIndexItem, taskId: string): Pr
   const redirected = target ? await tail(target) : null
   if (redirected) return { ...redirected, missing: false, source: target }
   return { text: '', truncated: false, missing: !own }
+}
+
+const TOOL_USE_ID = /^[A-Za-z0-9_-]{1,120}$/
+const MAX_TOOL_IMAGE = 30_000_000
+
+async function toolImageIn(file: string, toolUseId: string, index: number): Promise<{ mediaType: string; data: string } | null> {
+  const rl = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity })
+  try {
+    for await (const line of rl) {
+      if (!line.includes(toolUseId) || !line.includes('"image"')) continue
+      let o: unknown
+      try {
+        o = JSON.parse(line)
+      } catch {
+        continue
+      }
+      const content = isObj(o) && isObj(o['message']) ? o['message']['content'] : null
+      if (!Array.isArray(content)) continue
+      const result = content.find((b) => isObj(b) && b['type'] === 'tool_result' && b['tool_use_id'] === toolUseId)
+      if (!isObj(result) || !Array.isArray(result['content'])) continue
+      const image = result['content'].filter((b) => isObj(b) && b['type'] === 'image')[index]
+      const source = isObj(image) && isObj(image['source']) ? image['source'] : null
+      if (!source || source['type'] !== 'base64') return null
+      const mediaType = str(source['media_type'])
+      const data = str(source['data'])
+      if (!/^image\/(png|jpeg|gif|webp)$/.test(mediaType) || !data || data.length > MAX_TOOL_IMAGE) return null
+      return { mediaType, data }
+    }
+    return null
+  } finally {
+    rl.close()
+  }
+}
+
+export async function readToolImage(item: SessionIndexItem, toolUseId: string, index: number): Promise<{ mediaType: string; data: string } | null> {
+  if (!TOOL_USE_ID.test(toolUseId) || !Number.isInteger(index) || index < 0 || index > 100) throw new Error('invalid image request')
+  const own = await toolImageIn(item.file, toolUseId, index).catch(() => null)
+  if (own) return own
+  const dir = subagentDir(item.file)
+  const files = (await readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith('.jsonl'))
+  for (const f of files) {
+    const hit = await toolImageIn(join(dir, f), toolUseId, index).catch(() => null)
+    if (hit) return hit
+  }
+  return null
 }
 
 export async function readWorkflowRun(item: SessionIndexItem, runId: string): Promise<WorkflowRun> {

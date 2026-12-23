@@ -16,6 +16,7 @@ import { TagPicker } from '@/components/TagChip'
 import { getDraft, getQueued, setDraft, setQueued, type QueuedMessage } from '@/data/drafts'
 import type { SessionTag } from '@shared/settings'
 import { StepRow, SubagentOpen, type Step } from '@/components/StepRow'
+import { SessionIdContext, ToolImages } from '@/components/ToolImages'
 import { useSlashCommands } from '@/components/SlashCommands'
 import { Banner } from '@/components/Banner'
 import { QuickReplies } from '@/components/QuickReplies'
@@ -1376,7 +1377,10 @@ function OrderedParts({ parts }: { parts: TurnPart[] }) {
             <Markdown key={i} source={g.text} size={13.5} />
           )
         ) : (
-          <WorkBlock key={i} parts={g.parts} />
+          <Fragment key={i}>
+            <WorkBlock parts={g.parts} />
+            <ToolImages steps={g.parts.flatMap((p) => (p.kind === 'steps' ? p.steps : []))} />
+          </Fragment>
         )
       )}
     </div>
@@ -3192,24 +3196,26 @@ export function RealSessionDetailPage({
   const api = window.kokpit
   return (
     <SubagentOpen.Provider value={setAgentId}>
-      <Detail
-        key={data.id}
-        draftKey={data.id}
-        data={view}
-        onBack={onBack}
-        live={live}
-        onSend={onSend}
-        onStop={live ? onStop : undefined}
-        onRespond={onRespond}
-        onRevert={onRevert}
-        phone={phone}
-        onPhone={api ? () => setPhoneOpen(true) : undefined}
-        onBringBack={() => void api?.remote.stop(data.id)}
-        onOpenShell={api ? (cols, rows) => api.terminal.shell(data.id, rest.cwd ?? live?.cwd ?? '', cols, rows) : undefined}
-        onBtw={api ? (question) => api.runner.btw(data.id, rest.cwd ?? live?.cwd ?? '', question) : undefined}
-        onDiff={api ? () => api.workingTreeDiff(rest.cwd ?? live?.cwd ?? '') : undefined}
-        {...rest}
-      />
+      <SessionIdContext.Provider value={data.id}>
+        <Detail
+          key={data.id}
+          draftKey={data.id}
+          data={view}
+          onBack={onBack}
+          live={live}
+          onSend={onSend}
+          onStop={live ? onStop : undefined}
+          onRespond={onRespond}
+          onRevert={onRevert}
+          phone={phone}
+          onPhone={api ? () => setPhoneOpen(true) : undefined}
+          onBringBack={() => void api?.remote.stop(data.id)}
+          onOpenShell={api ? (cols, rows) => api.terminal.shell(data.id, rest.cwd ?? live?.cwd ?? '', cols, rows) : undefined}
+          onBtw={api ? (question) => api.runner.btw(data.id, rest.cwd ?? live?.cwd ?? '', question) : undefined}
+          onDiff={api ? () => api.workingTreeDiff(rest.cwd ?? live?.cwd ?? '') : undefined}
+          {...rest}
+        />
+      </SessionIdContext.Provider>
       {phoneOpen && api && (
         <TerminalModal
           title="Continue on your phone"

@@ -17,6 +17,7 @@ export type DetailStep = {
   taskId?: string
   startedAt?: string
   command?: string
+  images?: number
 }
 
 export type DetailTurn =

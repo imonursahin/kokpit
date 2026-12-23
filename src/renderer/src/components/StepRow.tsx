@@ -29,6 +29,7 @@ export type Step = {
   toolUseId?: string
   taskId?: string
   startedAt?: string
+  images?: number
 }
 
 export const SubagentOpen = createContext<((agentId: string) => void) | null>(null)

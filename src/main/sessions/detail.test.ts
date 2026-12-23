@@ -13,6 +13,41 @@ test('local command output drops the wrapper tags and color codes', () => {
   expect(localCommandOutput('<local-command-stdout></local-command-stdout>')).toBe('')
 })
 
+test('images a tool returned are counted on the step and read back one at a time', async () => {
+  const { mkdtempSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { buildDetail, readToolImage } = await import('./detail')
+  const dir = mkdtempSync(join(tmpdir(), 'kokpit-detail-'))
+  const file = join(dir, 's.jsonl')
+  const img = (data: string, media = 'image/png') => ({ type: 'image', source: { type: 'base64', media_type: media, data } })
+  writeFileSync(
+    file,
+    [
+      JSON.stringify({ type: 'user', timestamp: '2026-01-01T10:00:00Z', message: { content: 'look at the screenshot' } }),
+      JSON.stringify({ type: 'assistant', timestamp: '2026-01-01T10:00:01Z', message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/r/a.png' } }, { type: 'tool_use', id: 't2', name: 'Bash', input: { command: 'ls' } }] } }),
+      JSON.stringify({ type: 'user', timestamp: '2026-01-01T10:00:02Z', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: [img('QUJD'), img('REVG', 'image/jpeg'), img('PHN2Zz4=', 'image/svg+xml')] }] }, toolUseResult: {} }),
+      JSON.stringify({ type: 'user', timestamp: '2026-01-01T10:00:03Z', message: { content: [{ type: 'tool_result', tool_use_id: 't2', content: 'a.png' }] }, toolUseResult: {} }),
+      JSON.stringify({ type: 'assistant', timestamp: '2026-01-01T10:00:04Z', message: { id: 'm2', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'Seen.' }] } })
+    ].join('\n')
+  )
+  const item = { id: 's', file, title: 't', cwd: dir, repo: 'r', branch: 'main', jira: '', prNumber: null, prUrl: '', startedAt: '2026-01-01T10:00:00Z', lastAt: '2026-01-01T10:00:04Z', costUsd: 0, costComplete: true, model: '', mode: '', status: 'done', sub: '', headless: false } as const
+  const detail = await buildDetail({ ...item })
+  const claude = detail.turns.find((t) => t.kind === 'claude')
+  const steps = claude?.kind === 'claude' ? claude.steps : []
+  expect(steps.map((st) => [st.toolUseId, st.images])).toEqual([
+    ['t1', 3],
+    [undefined, undefined]
+  ])
+  expect(await readToolImage({ ...item }, 't1', 0)).toEqual({ mediaType: 'image/png', data: 'QUJD' })
+  expect(await readToolImage({ ...item }, 't1', 1)).toEqual({ mediaType: 'image/jpeg', data: 'REVG' })
+  expect(await readToolImage({ ...item }, 't1', 2)).toBeNull()
+  expect(await readToolImage({ ...item }, 't1', 5)).toBeNull()
+  expect(await readToolImage({ ...item }, 'missing', 0)).toBeNull()
+  await expect(readToolImage({ ...item }, '../etc', 0)).rejects.toThrow('invalid image request')
+  await expect(readToolImage({ ...item }, 't1', -1)).rejects.toThrow('invalid image request')
+})
+
 test('a claude turn keeps text and tool steps in the order they happened', async () => {
   const { mkdtempSync, writeFileSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')
