@@ -141,6 +141,10 @@ The same screen in dark mode.
 
 ![Session detail](docs/screenshots/session.png)
 
+**Changes**: the session's diff, file by file. Click a line to leave a note for Claude, or pick files to add to your message.
+
+![Changes](docs/screenshots/diff.png)
+
 **Continue on your phone**: the session runs through Remote Control and Kokpit shows where it is.
 
 ![Continue on your phone](docs/screenshots/phone.png)
@@ -152,6 +156,12 @@ The same screen in dark mode.
 **Search** across sessions, skills, agents and rules.
 
 ![Search](docs/screenshots/search.png)
+
+**Quick prompt**: a global shortcut picks an area of the screen from any app and opens a box with it attached. Send it with a message to a new session or one you already have, pinned sessions first.
+
+<p align="center">
+  <img src="docs/screenshots/quick-prompt.png" width="760" alt="Quick prompt" />
+</p>
 
 **Jira tasks** in the active sprint, with linked sessions and pull requests.
 
@@ -197,6 +207,14 @@ The whole week.
 
 ![MCP servers](docs/screenshots/mcp.png)
 
+**Plugins**: installed plugins with their state and updates.
+
+![Plugins](docs/screenshots/plugins.png)
+
+Discover plugins from your marketplaces.
+
+![Discover plugins](docs/screenshots/plugins-discover.png)
+
 **Connections**: GitHub, Jira and Google Calendar accounts.
 
 ![Connections](docs/screenshots/connections.png)
@@ -214,6 +232,7 @@ The whole week.
 | General ![General](docs/screenshots/settings-general.png) | Claude ![Claude](docs/screenshots/settings-claude.png) |
 | Notifications ![Notifications](docs/screenshots/settings-notifications.png) | GitHub ![GitHub](docs/screenshots/settings-github.png) |
 | Sessions ![Sessions](docs/screenshots/settings-sessions.png) | Doctor ![Doctor](docs/screenshots/settings-doctor.png) |
+| Quick replies ![Quick replies](docs/screenshots/settings-quick-replies.png) | Quick prompt ![Quick prompt](docs/screenshots/settings-quick-prompt.png) |
 | About ![About](docs/screenshots/settings-about.png) | |
 
 All screenshots use demo data.
