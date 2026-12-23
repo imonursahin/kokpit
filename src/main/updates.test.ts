@@ -17,6 +17,13 @@ test('the update never stops to ask and never quits the running app', async () =
   expect(cmd.at(-1)).toContain('HOMEBREW_NO_UPGRADE_QUIT_CASKS=1')
 })
 
+test('after a successful upgrade the stale screen recording permission is cleared', async () => {
+  const { updateCommand } = await import('./updates')
+  const cmd = updateCommand()
+  if (!cmd) return
+  expect(cmd.at(-1)).toMatch(/upgrade --cask kokpit && \/usr\/bin\/tccutil reset ScreenCapture dev\.onur\.kokpit$/)
+})
+
 test('when several releases were skipped, the notes cover every one of them, newest first', async () => {
   const { newerReleases } = await import('./updates')
   const releases = [

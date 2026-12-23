@@ -7,6 +7,7 @@ import { fetchJson } from './integrations/http'
 const run = promisify(execFile)
 export const UPDATE_REPO = 'imonursahin/kokpit'
 export const CASK = 'kokpit'
+const BUNDLE_ID = 'dev.onur.kokpit'
 
 export function versionGreater(a: string, b: string): boolean {
   const pa = a.split(/[.-]/).map((x) => Number.parseInt(x, 10) || 0)
@@ -88,6 +89,6 @@ export async function checkForUpdate(current: string, packaged: boolean): Promis
 export function updateCommand(): string[] | null {
   const brew = brewBin()
   return brew
-    ? ['/bin/zsh', '-lc', `"${brew}" update && HOMEBREW_NO_ASK=1 HOMEBREW_NO_UPGRADE_QUIT_CASKS=1 "${brew}" upgrade --cask ${CASK}`]
+    ? ['/bin/zsh', '-lc', `"${brew}" update && HOMEBREW_NO_ASK=1 HOMEBREW_NO_UPGRADE_QUIT_CASKS=1 "${brew}" upgrade --cask ${CASK} && /usr/bin/tccutil reset ScreenCapture ${BUNDLE_ID}`]
     : null
 }
