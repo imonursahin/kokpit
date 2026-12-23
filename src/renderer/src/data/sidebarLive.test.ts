@@ -26,7 +26,7 @@ test('the five hour bar turns amber at 70 and red at 90, and hides without data'
   expect(fiveHourLimit(usage(140))?.pct).toBe(100)
   expect(fiveHourLimit(null)).toBeNull()
   expect(fiveHourLimit({ available: false, plan: null, windows: [] })).toBeNull()
-  expect(fiveHourLimit({ available: true, plan: 'pro', windows: [{ id: 'seven_day', label: '', utilization: 5, resetsAt: '' }] })).toBeNull()
+  expect(fiveHourLimit({ available: true, plan: 'pro', windows: [{ id: 'seven_day', label: '', utilization: 5, resetsAt: '' }] })).toEqual({ pct: 0, tone: 'ok', resetsAt: '' })
 })
 
 test('the reset time is a clock time and a bad date gives nothing', () => {

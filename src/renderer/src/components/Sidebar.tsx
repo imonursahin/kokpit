@@ -184,7 +184,7 @@ function LiveBlock({ sessions, onOpen, onAllow, onAll }: { sessions: SessionSumm
   const label = liveLabel(items)
   const open = !closed.includes('all')
   return (
-    <div style={{ marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 1 }}>
+    <div style={{ marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 1, minHeight: 0, flexShrink: 1, overflowY: 'auto' }}>
       <button
         onClick={() => toggle('all')}
         aria-expanded={open}

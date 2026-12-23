@@ -16,7 +16,7 @@ export type LimitBarState = { pct: number; tone: 'ok' | 'wait' | 'err'; resetsAt
 export function fiveHourLimit(usage: PlanUsage | null): LimitBarState | null {
   if (!usage?.available) return null
   const w = usage.windows.find((x) => x.id === 'five_hour')
-  if (!w) return null
+  if (!w) return { pct: 0, tone: 'ok', resetsAt: '' }
   const pct = Math.max(0, Math.min(100, Math.round(w.utilization)))
   return { pct, tone: pct >= 90 ? 'err' : pct >= 70 ? 'wait' : 'ok', resetsAt: w.resetsAt }
 }
