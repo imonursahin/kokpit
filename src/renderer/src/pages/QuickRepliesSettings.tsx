@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Icon } from '@/components/primitives'
-import { DEFAULT_REPLIES, MAX_MESSAGE, MAX_REPLIES, MAX_TITLE, loadReplies, saveReplies, type QuickReply } from '@/data/quickReplies'
+import { MAX_MESSAGE, MAX_REPLIES, MAX_TITLE, loadReplies, saveReplies, type QuickReply } from '@/data/quickReplies'
 
 const field = { border: '1px solid var(--line)', borderRadius: 7, background: 'var(--panel)', color: 'var(--tx)', fontSize: 13, padding: '0 10px' } as const
 
@@ -79,15 +79,6 @@ export function QuickRepliesSettings() {
           style={{ height: 30, padding: '0 12px', borderRadius: 7, border: '1px solid var(--line)', fontSize: 12.5, fontWeight: 500, cursor: 'pointer', opacity: items.length >= MAX_REPLIES ? 0.5 : 1 }}
         >
           Add quick reply
-        </button>
-        <button
-          onClick={() => {
-            update(DEFAULT_REPLIES)
-            setOpen(null)
-          }}
-          style={{ fontSize: 12.5, color: 'var(--tx3)', cursor: 'pointer' }}
-        >
-          Reset to defaults
         </button>
         <span style={{ fontSize: 12, color: 'var(--tx3)' }}>
           {items.filter((r) => r.message.trim()).length} of {MAX_REPLIES} · saved as you type, empty ones are skipped

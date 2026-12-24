@@ -3,8 +3,6 @@ export type QuickReply = { title: string; message: string }
 export const QUICK_KEY = 'kokpit.quickReplies2'
 const LEGACY_KEY = 'kokpit.quickReplies'
 
-export const DEFAULT_REPLIES: QuickReply[] = ['ilerle', 'önizle', 'yap', 'komutu ver', 'ne durumdayız'].map((t) => ({ title: t, message: t }))
-
 export const MAX_REPLIES = 12
 export const MAX_TITLE = 30
 export const MAX_MESSAGE = 4000
@@ -48,7 +46,7 @@ export function parseReplies(raw: string | null, legacy: string | null = null): 
       continue
     }
   }
-  return DEFAULT_REPLIES
+  return []
 }
 
 export const loadReplies = (): QuickReply[] => parseReplies(localStorage.getItem(QUICK_KEY), localStorage.getItem(LEGACY_KEY))
