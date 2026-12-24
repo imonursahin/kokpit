@@ -107,9 +107,9 @@ function GroupLabel({ children, first }: { children: ReactNode; first?: boolean 
   )
 }
 
-type Dialog = { phase: 'ask' } | { phase: 'busy'; done: number; total: number } | { phase: 'done'; result: DeleteResult }
+export type DeleteDialogState = { phase: 'ask' } | { phase: 'busy'; done: number; total: number } | { phase: 'done'; result: DeleteResult }
 
-function DeleteDialog({ dialog, picked, titleOf, onConfirm, onClose }: { dialog: Dialog; picked: SessionSummary[]; titleOf: (id: string) => string; onConfirm: () => void; onClose: () => void }) {
+export function DeleteDialog({ dialog, picked, titleOf, onConfirm, onClose }: { dialog: DeleteDialogState; picked: SessionSummary[]; titleOf: (id: string) => string; onConfirm: () => void; onClose: () => void }) {
   const busy = dialog.phase === 'busy'
   const pinned = picked.filter((s) => s.pinned).length
   useEffect(() => {
@@ -264,7 +264,7 @@ export function SessionsPage({
   const selected = rows.find((r) => r.id === selectedId) ?? null
 
   const [checked, setChecked] = useState<Set<string>>(() => new Set())
-  const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [dialog, setDialog] = useState<DeleteDialogState | null>(null)
   const lastChecked = useRef<string | null>(null)
   const headerCheck = useRef<HTMLInputElement>(null)
   const picked = useMemo(() => rows.filter((r) => checked.has(r.id) && canDelete(r.status)), [rows, checked])
@@ -596,21 +596,26 @@ export function SessionsPage({
                 }}
               >
                 {onDelete && (
-                  <input
-                    type="checkbox"
-                    className="row-check"
-                    aria-label={`Select ${s.title}`}
+                  <span
                     title={canDelete(s.status) ? 'Select' : 'Stop this session first to delete it'}
-                    checked={checked.has(s.id) && canDelete(s.status)}
-                    disabled={!canDelete(s.status)}
-                    onChange={() => undefined}
                     onClick={(e) => {
                       e.stopPropagation()
+                      if (!canDelete(s.status)) return
                       toggleCheck(s.id, e.shiftKey)
                       lastChecked.current = s.id
                     }}
-                    style={{ position: 'absolute', left: 7, top: '50%', transform: 'translateY(-50%)', zIndex: 2, margin: 0, accentColor: 'var(--tx)', cursor: canDelete(s.status) ? 'pointer' : 'not-allowed' }}
-                  />
+                    style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 28, zIndex: 2, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: canDelete(s.status) ? 'pointer' : 'not-allowed' }}
+                  >
+                    <input
+                      type="checkbox"
+                      className="row-check"
+                      aria-label={`Select ${s.title}`}
+                      checked={checked.has(s.id) && canDelete(s.status)}
+                      disabled={!canDelete(s.status)}
+                      onChange={() => undefined}
+                      style={{ margin: 0, accentColor: 'var(--tx)', pointerEvents: 'none' }}
+                    />
+                  </span>
                 )}
                 <SessionRow
                   s={s}

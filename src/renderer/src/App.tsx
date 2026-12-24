@@ -294,6 +294,9 @@ export function App() {
           onAllow={allow}
           onNew={() => setNewSession({})}
           onGo={setPage}
+          onPin={togglePin}
+          onArchive={archive}
+          onDelete={(id) => window.kokpit?.deleteSession(id) ?? Promise.reject(new Error('Not available'))}
         />
       )
       break

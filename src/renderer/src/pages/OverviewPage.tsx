@@ -5,6 +5,8 @@ import type { DoctorCheck, PlanUsage, PlanWindow } from '@shared/settings'
 import { Icon, PrimaryButton } from '@/components/primitives'
 import { SESSION_COLS_COMPACT_NO_COST, SessionRow } from '@/components/SessionRow'
 import { DoctorButton } from '@/components/DoctorButton'
+import { canDelete, deleteMany } from '@/data/bulkDelete'
+import { DeleteDialog, type DeleteDialogState } from './SessionsPage'
 import { openAboutSettings, openSettingsSection, useUpdate } from '@/data/useUpdate'
 
 const DAY_MS = 86_400_000
@@ -220,7 +222,10 @@ export function OverviewPage({
   onOpen,
   onAllow,
   onNew,
-  onGo
+  onGo,
+  onPin,
+  onArchive,
+  onDelete
 }: {
   sessions: SessionSummary[]
   items: SessionIndexItem[]
@@ -229,8 +234,24 @@ export function OverviewPage({
   onAllow: (id: string, askId?: string) => void
   onNew: () => void
   onGo: (page: Page) => void
+  onPin?: (id: string) => void
+  onArchive?: (id: string) => void
+  onDelete?: (id: string) => Promise<void>
 }) {
   const api = window.kokpit
+  const [toDelete, setToDelete] = useState<SessionSummary | null>(null)
+  const [deleteState, setDeleteState] = useState<DeleteDialogState>({ phase: 'ask' })
+  const closeDelete = () => {
+    setToDelete(null)
+    setDeleteState({ phase: 'ask' })
+  }
+  const runDelete = async () => {
+    if (!onDelete || !toDelete) return
+    setDeleteState({ phase: 'busy', done: 0, total: 1 })
+    const result = await deleteMany([toDelete.id], onDelete)
+    if (result.failed.length) setDeleteState({ phase: 'done', result })
+    else closeDelete()
+  }
   const [checks, setChecks] = useState<DoctorCheck[] | null>(null)
   const update = useUpdate()
   const [plan, setPlan] = useState<Load<PlanUsage>>({ state: 'loading' })
@@ -347,7 +368,17 @@ export function OverviewPage({
                 <span style={{ textAlign: 'right' }}>Activity</span>
               </div>
               {visible.map((s) => (
-                <SessionRow key={s.id} s={s} compact hideCost onOpen={() => onOpen(s.id)} onAllow={() => onAllow(s.id, s.askId)} />
+                <SessionRow
+                  key={s.id}
+                  s={s}
+                  compact
+                  hideCost
+                  onOpen={() => onOpen(s.id)}
+                  onAllow={() => onAllow(s.id, s.askId)}
+                  onPin={onPin ? () => onPin(s.id) : undefined}
+                  onArchive={onArchive ? () => onArchive(s.id) : undefined}
+                  onDelete={onDelete && canDelete(s.status) ? () => setToDelete(s) : undefined}
+                />
               ))}
             </>
           ) : (
@@ -360,6 +391,7 @@ export function OverviewPage({
           )}
         </div>
       </Section>
+      {toDelete && <DeleteDialog dialog={deleteState} picked={[toDelete]} titleOf={() => toDelete.title} onConfirm={() => void runDelete()} onClose={closeDelete} />}
     </main>
   )
 }

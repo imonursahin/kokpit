@@ -20,7 +20,8 @@ export function SessionRow({
   onAllow,
   onPin,
   onArchive,
-  onRestore
+  onRestore,
+  onDelete
 }: {
   s: SessionSummary
   selected?: boolean
@@ -31,6 +32,7 @@ export function SessionRow({
   onPin?: () => void
   onArchive?: () => void
   onRestore?: () => void
+  onDelete?: () => void
 }) {
   const waiting = s.status === 'waiting'
   const subIcon =
@@ -119,6 +121,20 @@ export function SessionRow({
               style={{ display: 'flex', flexShrink: 0, padding: 2, borderRadius: 5, cursor: 'pointer' }}
             >
               <Icon name="archive" size={15} color="var(--tx3)" />
+            </button>
+          )}
+          {onDelete && (
+            <button
+              className="row-pin"
+              aria-label="Delete"
+              title="Delete"
+              onClick={(e) => {
+                e.stopPropagation()
+                onDelete()
+              }}
+              style={{ display: 'flex', flexShrink: 0, padding: 2, borderRadius: 5, cursor: 'pointer' }}
+            >
+              <Icon name="delete" size={15} color="var(--tx3)" />
             </button>
           )}
           {onRestore && (
