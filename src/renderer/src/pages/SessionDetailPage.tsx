@@ -575,7 +575,8 @@ function Header({
 }
 
 const richToText = (r: Rich) => r.map((p) => (typeof p === 'string' ? p : `\`${p.code}\``)).join('')
-const sameMessage = (a: string, b: string) => a.trim().slice(0, 200) === b.trim().slice(0, 200)
+const messageKey = (t: string) => t.trim().replace(/^\/[\w.-]+:(?=[\w.-])/, '/').slice(0, 200)
+export const sameMessage = (a: string, b: string) => messageKey(a) === messageKey(b)
 
 function HeaderDivider() {
   return <span aria-hidden style={{ width: 1, height: 12, background: 'var(--line)', margin: '0 10px', flexShrink: 0 }} />

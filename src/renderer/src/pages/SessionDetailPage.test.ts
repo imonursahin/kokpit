@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { activityLabel, liveBackground } from './SessionDetailPage'
+import { activityLabel, liveBackground, sameMessage } from './SessionDetailPage'
 
 test('the working row names what Claude is actually doing', () => {
   expect(activityLabel({ kind: 'thinking' })).toEqual({ label: 'Thinking…' })
@@ -132,4 +132,12 @@ test('a background task that the running Claude process no longer lists is not s
   const live = [{ id: 'w-now', kind: 'Workflow', description: 'x', startedAt: 'now', taskId: 'w-now', toolUseId: 'tu-now', toolUses: 146 }, { id: 'w-new', kind: 'Shell', description: 'sleep', startedAt: 'now', taskId: 'w-new' }]
   expect(liveBackground(transcript, live).map((t) => t.id)).toEqual(['tu-now', 'w-new'])
   expect(liveBackground(transcript, [])).toEqual([])
+})
+
+test('a slash command matches its transcript copy even when Claude Code adds the plugin name', () => {
+  expect(sameMessage('/task-init https://x/browse/PA-1 do it', '/kokpit:task-init https://x/browse/PA-1 do it')).toBe(true)
+  expect(sameMessage(' /review-pr 12 ', '/kokpit:review-pr 12')).toBe(true)
+  expect(sameMessage('/task-init a', '/kokpit:task-init b')).toBe(false)
+  expect(sameMessage('note: /kokpit:x', 'note: /x')).toBe(false)
+  expect(sameMessage('fix it', 'fix it')).toBe(true)
 })
