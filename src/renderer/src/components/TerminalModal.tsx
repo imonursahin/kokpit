@@ -130,6 +130,7 @@ export function TerminalModal({
   return (
     <div
       role="presentation"
+      className="overlay"
       style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}
     >
       <div

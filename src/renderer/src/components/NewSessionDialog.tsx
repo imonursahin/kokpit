@@ -176,6 +176,7 @@ export function NewSessionDialog({
   return (
     <div
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      className="overlay"
       style={{
         position: 'fixed',
         inset: 0,

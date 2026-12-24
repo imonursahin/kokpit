@@ -125,6 +125,7 @@ function DeleteDialog({ dialog, picked, titleOf, onConfirm, onClose }: { dialog:
     <div
       role="presentation"
       onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}
+      className="overlay"
       style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: 140, zIndex: 50 }}
     >
       <div role="alertdialog" aria-modal="true" style={{ width: 500, background: 'var(--panel)', borderRadius: 12, boxShadow: 'var(--pop)', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>

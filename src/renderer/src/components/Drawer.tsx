@@ -19,7 +19,7 @@ export function Drawer({ title, subtitle, badge, onClose, children, footer, widt
     }
   }, [onClose])
   return (
-    <div role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()} style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 40, display: 'flex', justifyContent: 'flex-end' }}>
+    <div role="presentation" className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()} style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 40, display: 'flex', justifyContent: 'flex-end' }}>
       <aside
         ref={panel}
         role="dialog"

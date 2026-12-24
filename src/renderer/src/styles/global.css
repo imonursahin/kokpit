@@ -163,6 +163,7 @@ body {
 
 .drag { -webkit-app-region: drag }
 body[data-popover] .drag { -webkit-app-region: no-drag }
+body:has(.overlay) .drag { -webkit-app-region: no-drag }
 .no-drag,
 .drag button,
 .drag input,

@@ -815,6 +815,7 @@ function SubagentModal({ sessionId, agentId, onClose }: { sessionId: string; age
   return (
     <div
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      className="overlay"
       style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'var(--scrim)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 40 }}
     >
       <div
@@ -882,6 +883,7 @@ function CommandModal({ icon, title, sub, onClose, children, wide, fill }: { ico
   return (
     <div
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      className="overlay"
       style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'var(--scrim)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 40 }}
     >
       <div
@@ -964,6 +966,7 @@ function ShellOutputModal({ sessionId, taskId, command, onClose }: { sessionId: 
   return (
     <div
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      className="overlay"
       style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'var(--scrim)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 40 }}
     >
       <div
@@ -1060,6 +1063,7 @@ function WorkflowModal({ sessionId, runId, onOpenStep, onClose }: { sessionId: s
   return (
     <div
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      className="overlay"
       style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'var(--scrim)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 40 }}
     >
       <div
@@ -2761,6 +2765,7 @@ function Detail({
         <div
           role="presentation"
           onMouseDown={(e) => e.target === e.currentTarget && setConfirmDelete(false)}
+          className="overlay"
           style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: 140, zIndex: 50 }}
         >
           <div

@@ -150,6 +150,7 @@ export function SearchPalette({
         if (e.target === e.currentTarget) onClose()
       }}
       onKeyDown={onKeyDown}
+      className="overlay"
       style={{
         position: 'fixed',
         inset: 0,

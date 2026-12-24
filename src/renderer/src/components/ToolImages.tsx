@@ -96,6 +96,7 @@ function Viewer({ url, onClose }: { url: string; onClose: () => void }) {
       aria-modal="true"
       aria-label="Image"
       onClick={onClose}
+      className="overlay"
       style={{ position: 'fixed', inset: 0, zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 32, background: 'rgba(0,0,0,.6)', cursor: 'zoom-out' }}
     >
       <img src={url} alt="Image from Claude" style={{ maxWidth: '100%', maxHeight: '100%', borderRadius: 8, boxShadow: '0 10px 40px rgba(0,0,0,.4)' }} />

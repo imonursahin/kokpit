@@ -82,6 +82,7 @@ export function Confirm({ title, body, action, onCancel, onConfirm, tone = 'dang
     <div
       role="presentation"
       onMouseDown={(e) => e.target === e.currentTarget && onCancel()}
+      className="overlay"
       style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: 140, zIndex: 50 }}
     >
       <div
@@ -170,7 +171,7 @@ function ImportDialog({ onCancel, onDone }: { onCancel: () => void; onDone: (tex
       .finally(() => setBusy(false))
   }
   return (
-    <div role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onCancel()} style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: 110, zIndex: 50 }}>
+    <div role="presentation" className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onCancel()} style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: 110, zIndex: 50 }}>
       <div role="dialog" aria-modal="true" onKeyDown={(e) => e.key === 'Escape' && onCancel()} style={{ width: 520, background: 'var(--panel)', borderRadius: 12, boxShadow: 'var(--pop)', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ fontSize: 15, fontWeight: 600 }}>Import from Claude Desktop</div>
         <div style={{ fontSize: 12.5, color: 'var(--tx3)', lineHeight: 1.5 }}>Copies the servers you set up in Claude Desktop to your user config. Their variable values are copied as they are and not shown here.</div>
@@ -233,6 +234,7 @@ function AddDialog({ onCancel, onAdd }: { onCancel: () => void; onAdd: (input: M
     <div
       role="presentation"
       onMouseDown={(e) => e.target === e.currentTarget && onCancel()}
+      className="overlay"
       style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: 110, zIndex: 50 }}
     >
       <div

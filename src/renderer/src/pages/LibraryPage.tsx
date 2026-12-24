@@ -290,6 +290,7 @@ function NewFileDialog({ skill, onCancel, onCreate }: { skill: string; onCancel:
   return (
     <div
       onMouseDown={(e) => e.target === e.currentTarget && onCancel()}
+      className="overlay"
       style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'var(--scrim)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: 140 }}
     >
       <div
@@ -404,6 +405,7 @@ function CreateDialog({
   return (
     <div
       onMouseDown={(e) => e.target === e.currentTarget && onCancel()}
+      className="overlay"
       style={{
         position: 'fixed',
         inset: 0,
@@ -1023,6 +1025,7 @@ function Library({
         <div
           role="presentation"
           onMouseDown={(e) => e.target === e.currentTarget && setConfirmDelete(false)}
+          className="overlay"
           style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: 140, zIndex: 50 }}
         >
           <div

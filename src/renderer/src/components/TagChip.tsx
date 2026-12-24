@@ -89,7 +89,7 @@ export function TagPicker({ tags, tagIds, onTags }: { tags: { id: string; name: 
       )}
       {open && (
         <>
-          <div className="no-drag" onMouseDown={() => setOpen(null)} style={{ position: 'fixed', inset: 0, zIndex: 39 }} />
+          <div className="no-drag overlay" onMouseDown={() => setOpen(null)} style={{ position: 'fixed', inset: 0, zIndex: 39 }} />
           <div role="menu" style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 40, minWidth: 200, maxHeight: 360, overflow: 'auto', padding: 4, background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 10, boxShadow: 'var(--pop)', display: 'flex', flexDirection: 'column' }}>
             {tags.length === 0 && <span style={{ padding: '8px 10px', fontSize: 12.5, color: 'var(--tx3)' }}>No tags yet. Add them in Settings → Sessions.</span>}
             {tags.length > 0 && choices.length === 0 && <span style={{ padding: '8px 10px', fontSize: 12.5, color: 'var(--tx3)' }}>Every tag is already on this session.</span>}
