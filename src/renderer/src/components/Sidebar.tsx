@@ -134,17 +134,29 @@ function Row({ item, active, onSelect }: { item: NavItem; active: boolean; onSel
   )
 }
 
-function LiveRow({ s, onOpen, onAllow }: { s: SessionSummary; onOpen: (id: string) => void; onAllow: (id: string, askId?: string) => void }) {
+function LiveRow({ s, selected, onOpen, onAllow }: { s: SessionSummary; selected: boolean; onOpen: (id: string) => void; onAllow: (id: string, askId?: string) => void }) {
   const waiting = s.status === 'waiting'
   return (
     <div
       role="button"
       tabIndex={0}
-      className="menu-item"
+      aria-current={selected ? 'page' : undefined}
+      className={selected ? undefined : 'menu-item'}
       title={`${s.title}${s.sub ? ` · ${s.sub}` : ''}`}
       onClick={() => onOpen(s.id)}
       onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && onOpen(s.id)}
-      style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 28, padding: '0 6px 0 8px', borderRadius: 7, cursor: 'pointer', color: 'var(--tx2)' }}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
+        minHeight: 28,
+        padding: '0 6px 0 8px',
+        borderRadius: 7,
+        cursor: 'pointer',
+        color: 'var(--tx2)',
+        background: selected ? 'var(--panel)' : undefined,
+        boxShadow: selected ? '0 0 0 1px var(--line)' : undefined
+      }}
     >
       {waiting ? (
         <span aria-label="Waiting for you" style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--wait)', flexShrink: 0 }} />
@@ -155,7 +167,7 @@ function LiveRow({ s, onOpen, onAllow }: { s: SessionSummary; onOpen: (id: strin
           <Icon name="check_circle" size={13} weight={600} color="var(--ok)" />
         </span>
       )}
-      <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 12.5, color: 'var(--tx)' }}>{s.title}</span>
+      <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 12.5, color: 'var(--tx)', fontWeight: selected ? 500 : undefined }}>{s.title}</span>
       {waiting && (
         <button
           onClick={(e) => {
@@ -171,7 +183,19 @@ function LiveRow({ s, onOpen, onAllow }: { s: SessionSummary; onOpen: (id: strin
   )
 }
 
-function LiveBlock({ sessions, onOpen, onAllow, onAll }: { sessions: SessionSummary[]; onOpen: (id: string) => void; onAllow: (id: string, askId?: string) => void; onAll: () => void }) {
+function LiveBlock({
+  sessions,
+  openIds,
+  onOpen,
+  onAllow,
+  onAll
+}: {
+  sessions: SessionSummary[]
+  openIds: string[]
+  onOpen: (id: string) => void
+  onAllow: (id: string, askId?: string) => void
+  onAll: () => void
+}) {
   const { items, extra } = liveSessions(sessions)
   const [closed, setClosed] = useState<string[]>(() => parseClosed(localStorage.getItem(CLOSED_KEY)))
   const toggle = (label: string) =>
@@ -193,7 +217,7 @@ function LiveBlock({ sessions, onOpen, onAllow, onAll }: { sessions: SessionSumm
         <Icon name={open ? 'expand_more' : 'chevron_right'} size={15} color="var(--tx3)" />
         {label}
       </button>
-      {open && items.map((s) => <LiveRow key={s.id} s={s} onOpen={onOpen} onAllow={onAllow} />)}
+      {open && items.map((s) => <LiveRow key={s.id} s={s} selected={openIds.includes(s.id)} onOpen={onOpen} onAllow={onAllow} />)}
       {open && extra > 0 && (
         <button onClick={onAll} style={{ textAlign: 'left', padding: '0 8px', fontSize: 12, color: 'var(--tx3)', cursor: 'pointer' }}>
           +{extra} more
@@ -310,6 +334,7 @@ export function Sidebar({
   onSearch,
   onNew,
   onOpenSession,
+  openSessionIds = [],
   onAllow,
   theme,
   onToggleTheme
@@ -321,6 +346,7 @@ export function Sidebar({
   onSearch: () => void
   onNew: () => void
   onOpenSession: (id: string) => void
+  openSessionIds?: string[]
   onAllow: (id: string, askId?: string) => void
   theme: 'light' | 'dark' | 'system'
   onToggleTheme: () => void
@@ -400,7 +426,7 @@ export function Sidebar({
         <Row item={contextItem} active={isContextPage(current)} onSelect={onSelect} />
       </div>
       <div style={{ flex: 1 }} />
-      <LiveBlock sessions={sessions} onOpen={onOpenSession} onAllow={onAllow} onAll={() => onSelect('sessions')} />
+      <LiveBlock sessions={sessions} openIds={active === 'session' ? openSessionIds : []} onOpen={onOpenSession} onAllow={onAllow} onAll={() => onSelect('sessions')} />
       <LimitMeter onOpen={() => onSelect('overview')} />
       <div
         style={{

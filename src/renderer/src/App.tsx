@@ -530,6 +530,7 @@ export function App() {
         onSearch={() => setSearchOpen(true)}
         onNew={() => setNewSession({})}
         onOpenSession={open}
+        openSessionIds={[openId, effectiveId].filter((x): x is string => !!x)}
         onAllow={allow}
         theme={theme}
         onToggleTheme={toggleTheme}
