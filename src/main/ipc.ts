@@ -23,6 +23,7 @@ import { Terminals } from './terminal'
 import { SessionShells } from './terminal/shells'
 import { RemoteSessions } from './remote'
 import { ControlSocket, handToPhone } from './control'
+import { syncReplyCommands } from './replyCommands'
 import { playDoneSound } from './sound'
 import { caffeinate } from './keepAwake'
 import { sessionState, sessionStateNote, writeSessionState } from './sessionState'
@@ -120,6 +121,7 @@ export function registerIpc(
     claudeExecutable = s.claudeExecutable
     home = assistantHome(s.assistantHome)
     await ensureAssistantHome(home).catch((err: Error) => log(`assistant folder: ${err.message}`))
+    syncReplies()
   })
   const bundledClaude = app.isPackaged
     ? join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', '@anthropic-ai', `claude-agent-sdk-darwin-${process.arch}`, 'claude')
@@ -608,7 +610,12 @@ export function registerIpc(
     await phone.apply(next.mobileAccess).catch((err: Error) => log(`phone access: ${err.message}`))
     void broadcast()
     claudeExecutable = next.claudeExecutable
+    const oldHome = home
     home = assistantHome(next.assistantHome)
+    if (home !== oldHome && repliesKnown) {
+      if (existsSync(oldHome)) void syncReplyCommands(oldHome, []).catch((err: Error) => log(`quick reply commands: ${err.message}`))
+      syncReplies()
+    }
     return next
   }
   ipcMain.handle('settings:update', (_e, patch: unknown) => applySettings(patch))
@@ -622,6 +629,11 @@ export function registerIpc(
   phoneHandlers.set('remote:list', () => [])
   // Quick replies live in the desktop window's storage; it sends them here so the phone can show them too.
   let quickReplies: { title: string; message: string }[] = []
+  let repliesKnown = false
+  // Each quick reply is also a `/kokpit:<name>` command, for Remote Control where Kokpit's buttons are not shown.
+  const syncReplies = () => {
+    if (repliesKnown && existsSync(home)) void syncReplyCommands(home, quickReplies).catch((err: Error) => log(`quick reply commands: ${err.message}`))
+  }
   phoneHandlers.set('quickReplies:get', () => quickReplies)
   const onQuickReplies = (_e: unknown, list: unknown) => {
     if (!Array.isArray(list)) return
@@ -629,6 +641,8 @@ export function registerIpc(
       .filter((r): r is { title: string; message: string } => typeof r?.title === 'string' && typeof r?.message === 'string')
       .slice(0, 12)
       .map((r) => ({ title: r.title.slice(0, 30), message: r.message.slice(0, 4000) }))
+    repliesKnown = true
+    syncReplies()
   }
   ipcMain.on('mobile:quickReplies', onQuickReplies)
   ipcMain.handle('mobile:status', () => phone.status())

@@ -51,6 +51,7 @@ The sidebar has four places: **Overview**, **Sessions**, **Workstation** (Jira, 
 - The header shows context use, time and cost. Past 80% context a **Compact now** button frees space. The More menu holds Continue on phone, Restart session and Delete
 - One button sets model, effort and permission mode; slash commands and @ files autocomplete
 - Quick replies: ready messages you drop into the message box from the button next to the paperclip, managed in Settings
+- Each quick reply is also a `/kokpit:<name>` command (the title in lowercase with dashes, like `/kokpit:devam-et`), so you can send it where Kokpit's button is not shown, like Remote Control. A command or skill of yours with the same name wins
 - Paste images, or drag a file into the message box to insert its path
 - Messages sent while Claude works are queued; take one back before it runs, and Esc puts an unanswered message back in the box
 - A banner tells you when the plan limit stops the session and when it resets
