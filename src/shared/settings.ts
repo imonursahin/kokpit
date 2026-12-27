@@ -40,6 +40,8 @@ export type KokpitSettings = {
   claudeInChrome: boolean
   quickPrompt: boolean
   quickShotShortcut: string
+  /** Serve the phone page on this Mac's Tailscale address. */
+  mobileAccess: boolean
   notify: Record<NotifyEvent, boolean>
   sessionTags: SessionTag[]
   sessionTagOf: Record<string, string[]>
@@ -66,6 +68,7 @@ export const DEFAULT_SETTINGS: KokpitSettings = {
   claudeInChrome: false,
   quickPrompt: true,
   quickShotShortcut: DEFAULT_SHOT_SHORTCUT,
+  mobileAccess: false,
   sessionTags: [],
   sessionTagOf: {},
   notify: { sessionWaiting: false, sessionDone: false, sessionError: false, prChecksFailed: false, prChangesRequested: false, prReviewRequested: false, meetingSoon: true }

@@ -24,6 +24,12 @@ test('the quick prompt shortcut is normalised and must be valid', () => {
   expect(sanitizeSettings({ quickShotShortcut: 'Alt+Shift+Command+K' }, DEFAULT_SETTINGS, false).quickShotShortcut).toBe('Alt+Command+K')
 })
 
+test('phone access is off by default and only takes a boolean', () => {
+  expect(DEFAULT_SETTINGS.mobileAccess).toBe(false)
+  expect(sanitizeSettings({ mobileAccess: true }).mobileAccess).toBe(true)
+  expect(sanitizeSettings({ mobileAccess: 'yes' }).mobileAccess).toBe(false)
+})
+
 test('keeps a known permission mode and ignores an unknown one', () => {
   expect(sanitizeSettings({ defaultMode: 'auto' }).defaultMode).toBe('auto')
   expect(sanitizeSettings({ defaultMode: 'yolo' }).defaultMode).toBe(DEFAULT_SETTINGS.defaultMode)

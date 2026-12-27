@@ -75,6 +75,15 @@ The sidebar has four places: **Overview**, **Sessions**, **Workstation** (Jira, 
 - A QR code and link to open it; a phone icon marks the session in every list
 - "Bring back to Kokpit" returns the session here; Kokpit's message box stays locked while it is on the phone
 
+### Phone access
+- Use Kokpit from your phone's browser: the session list with tags, then the same session screen as on the Mac, with the message box, images from the phone's photos or camera, quick replies, model, effort and mode, session tags, approvals and questions, the session's changes as a file list and diff, Restart session and new sessions
+- Sessions stay in Kokpit while you use them from the phone, so the Mac and the phone show the same conversation live
+- Off by default. Turn it on in Settings → Phone access and scan the code with your phone's camera. For a Home Screen app on iPhone, add the page to the Home Screen, open it and paste the link copied from the same settings screen
+- Needs [Tailscale](https://tailscale.com/download) on the Mac and the phone, signed in to the same account. Kokpit listens only on the Mac's Tailscale address, never on your Wi-Fi or the internet
+- Only paired phones can connect. New code in the same settings screen signs every paired phone out
+- A paired phone can do what you can do in a session: start Claude in any folder, in any mode, and Claude can run commands on the Mac. Treat the code like a password
+- Not on the phone: attaching files from the Mac, the side panel, commenting on or reverting changes, `!` shell commands, deleting sessions and the other Kokpit pages
+
 ### New session
 - Pick a repository, an optional title and prompt, model, effort and mode, then start (⌘N, or + next to search)
 - From a Jira task, Kokpit offers the task's existing sessions before starting a new one
@@ -321,4 +330,5 @@ The workflow needs one repository secret, `TAP_DEPLOY_KEY`: a deploy key with wr
 - **Plan usage**: read from your Claude Code login through the Claude Agent SDK.
 - **Diff viewer**: runs `git diff` in the session's repository, read only. Revert and Open in VS Code only touch the file you pick, and only inside that repository.
 - **Quick prompt**: the screenshot is taken with macOS `screencapture` into a temporary file that is deleted right after. macOS asks for Screen Recording permission the first time.
+- **Phone access**: when it is on, an HTTP server listens on port 47821 of the Mac's Tailscale address only. The pairing token is stored in `mobile-token` in the app's data folder (readable only by you) and travels in the QR link's `#` part, which browsers never send to a server. Every API call needs it. The phone reaches only session actions (no terminal, settings or file picker), but those include starting Claude in any folder and mode, so the token is as powerful as your Mac account. Tailscale encrypts the traffic between your devices.
 - **Settings backup**: Export writes a JSON file where you choose. Import reads the file you pick and changes only Kokpit's settings, theme and quick replies.

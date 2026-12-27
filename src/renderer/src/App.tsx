@@ -30,6 +30,7 @@ import { WorkTabs } from '@/components/WorkTabs'
 import { WORK_KEY, isWorkPage } from '@/data/workTabs'
 import { CONTEXT_KEY, isContextPage } from '@/data/contextTabs'
 import type { SearchResult } from '@/mock/search'
+import { loadReplies } from '@/data/quickReplies'
 
 const PAGE_KEYS: Record<string, Page> = {
   '1': 'sessions',
@@ -63,6 +64,10 @@ export function App() {
   const [settings, setSettings] = useState<KokpitSettings | null>(null)
   useEffect(() => {
     void window.kokpit?.settings.get().then(setSettings)
+    // The phone page reads quick replies from the main process; hand it the current list.
+    window.kokpit?.mobile.setQuickReplies(loadReplies())
+    // Session tags can change from the phone.
+    return window.kokpit?.settings.onChanged(setSettings)
   }, [])
   const updateSettings = useCallback(async (patch: Partial<KokpitSettings>) => {
     const api = window.kokpit

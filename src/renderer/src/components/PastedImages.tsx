@@ -12,6 +12,26 @@ export function withImageMarkers(text: string, count: number): string {
   return [markers, text].filter(Boolean).join(' ')
 }
 
+// Phone photos are several MB, and Claude reads images at about 1568 px on the long side anyway.
+const MAX_EDGE = 1568
+async function shrink(file: File): Promise<Blob> {
+  if (file.type === 'image/gif') return file
+  const bitmap = await createImageBitmap(file).catch(() => null)
+  if (!bitmap) return file
+  const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height))
+  if (scale === 1 && file.size < 1_500_000 && (IMAGE_TYPES as readonly string[]).includes(file.type)) return file
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bitmap.width * scale)
+  canvas.height = Math.round(bitmap.height * scale)
+  canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close()
+  // PNG keeps its transparency; everything else becomes a JPEG.
+  const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg'
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b ?? file), type, 0.85))
+}
+
+// Not crypto.randomUUID: the phone page is served over plain HTTP, where browsers leave it out.
+let seq = 0
 const kept = new Map<string, Pasted[]>()
 onSessionMoved((from, to) => {
   const imgs = kept.get(from)
@@ -27,22 +47,29 @@ export function usePastedImages(key?: string) {
     else kept.delete(key)
   }, [key, images])
 
-  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const files = [...e.clipboardData.files].filter((f) => (IMAGE_TYPES as readonly string[]).includes(f.type))
-    if (!files.length) return
-    e.preventDefault()
-    for (const file of files) {
+  const add = (files: Blob[]) => {
+    for (const file of files.filter((f) => (IMAGE_TYPES as readonly string[]).includes(f.type))) {
       const reader = new FileReader()
       reader.onload = () => {
         const url = String(reader.result)
         const data = url.slice(url.indexOf(',') + 1)
         setImages((cur) =>
-          cur.length >= MAX_IMAGES ? cur : [...cur, { id: crypto.randomUUID(), mediaType: file.type as ImageInput['mediaType'], data, url }]
+          cur.length >= MAX_IMAGES ? cur : [...cur, { id: String(++seq), mediaType: file.type as ImageInput['mediaType'], data, url }]
         )
       }
       reader.readAsDataURL(file)
     }
   }
+
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = [...e.clipboardData.files].filter((f) => (IMAGE_TYPES as readonly string[]).includes(f.type))
+    if (!files.length) return
+    e.preventDefault()
+    add(files)
+  }
+
+  /** Images picked from the device (the phone's photo library or camera), made smaller first. */
+  const addPicked = async (files: File[]) => add(await Promise.all(files.map(shrink)))
 
   const payload = (): ImageInput[] => images.map(({ mediaType, data }) => ({ mediaType, data }))
 
@@ -79,5 +106,5 @@ export function usePastedImages(key?: string) {
     </div>
   ) : null
 
-  return { count: images.length, onPaste, payload, clear: () => setImages([]), restore: setImages, snapshot: () => images, tray }
+  return { count: images.length, onPaste, addPicked, payload, clear: () => setImages([]), restore: setImages, snapshot: () => images, tray }
 }

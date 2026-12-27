@@ -37,6 +37,7 @@ export function sanitizeSettings(input: unknown, base: KokpitSettings = DEFAULT_
   if (typeof o['doneSound'] === 'boolean') out.doneSound = o['doneSound']
   if (typeof o['claudeInChrome'] === 'boolean') out.claudeInChrome = o['claudeInChrome']
   if (typeof o['quickPrompt'] === 'boolean') out.quickPrompt = o['quickPrompt']
+  if (typeof o['mobileAccess'] === 'boolean') out.mobileAccess = o['mobileAccess']
   if (typeof o['quickShotShortcut'] === 'string') {
     const shortcut = normalizeShortcut(o['quickShotShortcut'])
     if (shortcut || reject('A shortcut needs one or two of ⌘, ⌥, ⌃ or ⇧ and one key, at most three keys, for example ⌥⌘K')) out.quickShotShortcut = shortcut ?? out.quickShotShortcut

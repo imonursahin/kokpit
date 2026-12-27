@@ -6,6 +6,7 @@ import type { SearchResponse } from '../shared/search'
 import type { AppInfo, DoctorCheck, KokpitSettings, PlanUsage, UpdateStatus } from '../shared/settings'
 import type { TrayState, TrayTarget } from '../shared/tray'
 import type { RemoteSession } from '../shared/remote'
+import type { MobileStatus } from '../shared/mobile'
 import type { AvailablePlugin, MarketplaceInfo, PluginAction, PluginOption, PluginInfo, PluginScope, PluginUpdates } from '../shared/plugins'
 import type { DesktopServer, McpAddInput, McpServerInfo } from '../shared/mcp'
 import type { DetailFile, SessionDetailData, SubagentDetail, WorkflowRun } from '../shared/sessionDetail'
@@ -40,6 +41,11 @@ const api = {
     join: (url: string): Promise<void> => ipcRenderer.invoke('tray:join', url),
     setHeight: (h: number): void => ipcRenderer.send('tray:height', h)
   },
+  mobile: {
+    status: (): Promise<MobileStatus> => ipcRenderer.invoke('mobile:status'),
+    resetToken: (): Promise<MobileStatus> => ipcRenderer.invoke('mobile:resetToken'),
+    setQuickReplies: (list: { title: string; message: string }[]): void => ipcRenderer.send('mobile:quickReplies', list)
+  },
   quick: {
     onOpen: (cb: (s: { image: ImageInput }) => void): (() => void) => {
       const handler = (_e: IpcRendererEvent, s: { image: ImageInput }) => cb(s)
@@ -70,7 +76,13 @@ const api = {
     get: (): Promise<KokpitSettings> => ipcRenderer.invoke('settings:get'),
     update: (patch: Partial<KokpitSettings>): Promise<KokpitSettings> => ipcRenderer.invoke('settings:update', patch),
     export: (ui: { theme: string; quickReplies: unknown }): Promise<string | null> => ipcRenderer.invoke('settings:export', ui),
-    import: (): Promise<{ settings: KokpitSettings; ui: { theme?: unknown; quickReplies?: unknown }; skipped: string[] } | null> => ipcRenderer.invoke('settings:import')
+    import: (): Promise<{ settings: KokpitSettings; ui: { theme?: unknown; quickReplies?: unknown }; skipped: string[] } | null> => ipcRenderer.invoke('settings:import'),
+    /** Settings changed somewhere else, such as session tags set from the phone. */
+    onChanged: (cb: (s: KokpitSettings) => void): (() => void) => {
+      const handler = (_e: IpcRendererEvent, s: KokpitSettings) => cb(s)
+      ipcRenderer.on('settings:changed', handler)
+      return () => ipcRenderer.removeListener('settings:changed', handler)
+    }
   },
   rebuildIndex: (): Promise<boolean> => ipcRenderer.invoke('sessions:rebuild'),
   pickFiles: (): Promise<string[]> => ipcRenderer.invoke('dialog:pickFiles'),

@@ -349,6 +349,7 @@ function ComposerSettings({ model, effort, mode }: { model: Choice; effort: Choi
         aria-haspopup="menu"
         aria-expanded={open}
         title={`Model: ${model.value} · ${effort.label}: ${effort.value}${mode ? ` · Mode: ${mode.value}` : ''}`}
+        className="composer-settings"
         style={{ display: 'flex', alignItems: 'center', gap: 6, height: 28, maxWidth: 260, padding: '0 8px 0 10px', border: '1px solid var(--line)', borderRadius: 8, fontSize: 12, color: 'var(--tx2)', background: open ? 'var(--hover)' : 'var(--panel)', cursor: 'pointer' }}
       >
         <Icon name="tune" size={15} color="var(--tx3)" />
@@ -487,10 +488,10 @@ function Header({
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
         <IconButton icon="arrow_back" label="Back to sessions" onClick={onBack} />
-        <button onClick={onBack} style={{ fontSize: 13, fontWeight: 600, color: 'var(--tx)' }}>
+        <button className="hdr-crumb" onClick={onBack} style={{ fontSize: 13, fontWeight: 600, color: 'var(--tx)' }}>
           Sessions
         </button>
-        <span style={{ color: 'var(--tx3)' }}>/</span>
+        <span className="hdr-crumb" style={{ color: 'var(--tx3)' }}>/</span>
         <EditableTitle key={h.title} title={h.title} onRename={onRename} />
         <Status status={h.status} label />
         {onTags && <TagPicker tags={tags ?? []} tagIds={tagIds ?? []} onTags={onTags} />}
@@ -591,7 +592,7 @@ function ContextMeter({ used, window, compact }: { used: number; window: number;
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
       <span title={tip} aria-label={tip} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12, color, cursor: 'default' }}>
-        <span style={{ width: 40, height: 4, borderRadius: 2, background: 'var(--line)', overflow: 'hidden', display: 'inline-block' }}>
+        <span className="hdr-ctx-bar" style={{ width: 40, height: 4, borderRadius: 2, background: 'var(--line)', overflow: 'hidden', display: 'inline-block' }}>
           <span style={{ display: 'block', width: `${pct}%`, height: '100%', borderRadius: 2, background: pct >= 80 ? color : 'var(--tx2)' }} />
         </span>
         <span className="hdr-ctx-label">Context</span> {pct}%
@@ -1611,7 +1612,7 @@ function CommentEditor({
   )
 }
 
-function DiffRow({ l, segs, onLineClick, onOpen, editor }: { l: DiffLine; segs?: Segment[] | null; onLineClick?: () => void; onOpen?: () => void; editor?: ReactNode }) {
+export function DiffRow({ l, segs, onLineClick, onOpen, editor }: { l: DiffLine; segs?: Segment[] | null; onLineClick?: () => void; onOpen?: () => void; editor?: ReactNode }) {
   return (
     <>
       <div
@@ -1986,6 +1987,8 @@ type LiveProps = {
   onRespond?: (requestId: string, decision: AskDecision, answers?: Record<string, string>, note?: string) => void
   onRevert?: (path: string) => Promise<string>
   onAttach?: () => Promise<string[]>
+  /** The attach button picks images from the device instead of files on the Mac (the phone). */
+  imageAttach?: boolean
   onRename?: (title: string) => Promise<void>
   onDelete?: () => Promise<void>
   modelOptions?: { id: string; label: string }[]
@@ -2004,6 +2007,8 @@ type LiveProps = {
   onBtw?: (question: string) => Promise<string>
   onFork?: (req: { title?: string; prompt?: string; branch: boolean }) => Promise<unknown>
   onDiff?: () => Promise<DetailFile[]>
+  /** Opens the session's changes somewhere else instead of the Changes window (the phone has its own screen). */
+  onShowChanges?: () => void
 }
 
 const LIVE_STATUS: Record<LiveState, SessionStatus> = {
@@ -2027,6 +2032,7 @@ function Detail({
   onRespond,
   onRevert,
   onAttach,
+  imageAttach,
   onRename,
   draftKey,
   tags,
@@ -2047,6 +2053,7 @@ function Detail({
   onBtw,
   onFork,
   onDiff,
+  onShowChanges,
   onLoadEarlier,
   partial,
   onCancelQueued,
@@ -2095,6 +2102,7 @@ function Detail({
   const slash = useSlashCommands(text, setText, 'above', live?.cwd ?? cwd, true)
   const mention = useFileMentions(text, setText, 'above', live?.cwd ?? cwd)
   const pasted = usePastedImages(draftKey)
+  const imagePicker = useRef<HTMLInputElement>(null)
   const recall = useRef<{ index: number; draft: string } | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const [inputFocused, setInputFocused] = useState(false)
@@ -2712,7 +2720,7 @@ function Detail({
               }
             : undefined
         }
-        diff={{ count: data.files.length, add: data.files.reduce((n, f) => n + f.add, 0), del: data.files.reduce((n, f) => n + f.del, 0), onClick: () => setDiffOpen(true) }}
+        diff={{ count: data.files.length, add: data.files.reduce((n, f) => n + f.add, 0), del: data.files.reduce((n, f) => n + f.del, 0), onClick: onShowChanges ?? (() => setDiffOpen(true)) }}
         compact={
           onSend
             ? {
@@ -3027,16 +3035,39 @@ function Detail({
                 />
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px' }}>
-                <button
-                  aria-label="Attach file"
-                  onClick={attach}
-                  style={{ width: 28, height: 28, borderRadius: 7, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                >
-                  <Icon name="attach_file" size={18} color="var(--tx2)" />
-                </button>
+                {imageAttach ? (
+                  <>
+                    <button
+                      aria-label="Add image"
+                      onClick={() => imagePicker.current?.click()}
+                      style={{ width: 28, height: 28, borderRadius: 7, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                    >
+                      <Icon name="add_photo_alternate" size={19} color="var(--tx2)" />
+                    </button>
+                    <input
+                      ref={imagePicker}
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      hidden
+                      onChange={(e) => {
+                        void pasted.addPicked([...(e.target.files ?? [])])
+                        e.target.value = ''
+                      }}
+                    />
+                  </>
+                ) : (
+                  <button
+                    aria-label="Attach file"
+                    onClick={attach}
+                    style={{ width: 28, height: 28, borderRadius: 7, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                  >
+                    <Icon name="attach_file" size={18} color="var(--tx2)" />
+                  </button>
+                )}
                 {!blockingAsk && <QuickReplies onPick={pickQuick} onManage={onManageReplies} />}
                 <span style={{ flex: 1 }} />
-                <span style={{ fontSize: 11.5, color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{sessionCwd && text.startsWith('!') ? '↵ run in the session folder' : blockingAsk ? '↵ deny and tell Claude what to do instead' : running ? 'Esc to interrupt' : '↵ send · ⇧↵ new line · ⇧⇥ mode'}</span>
+                <span className="composer-hint" style={{ fontSize: 11.5, color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{sessionCwd && text.startsWith('!') ? '↵ run in the session folder' : blockingAsk ? '↵ deny and tell Claude what to do instead' : running ? 'Esc to interrupt' : '↵ send · ⇧↵ new line · ⇧⇥ mode'}</span>
                 <ComposerSettings
                   model={{ value: model, options: modelOptions ? modelOptions.map((m) => m.label) : MODELS, onChange: setModel, groupOf: modelFamily }}
                   effort={{ label: effortOptions ? 'Effort' : 'Thinking', value: thinking, options: effortOptions ?? THINKING, onChange: setThinking }}

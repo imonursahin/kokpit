@@ -25,18 +25,22 @@ import { useModels } from '@/data/useModels'
 import { TAG_HEX } from '@/components/TagChip'
 import { shortcutFromKey, shortcutLabel, type QuickStatus } from '@shared/shortcut'
 import { loadReplies, repliesFromUnknown, saveReplies } from '@/data/quickReplies'
+import { CopyLink } from '@/components/CopyLink'
+import QRCode from 'qrcode'
+import type { MobileStatus } from '@shared/mobile'
 
 const BACKUP_BUTTON = { display: 'inline-flex', alignItems: 'center', gap: 6, height: 30, padding: '0 12px', borderRadius: 7, border: '1px solid var(--line)', fontSize: 12.5, fontWeight: 500, background: 'var(--panel)', color: 'var(--tx)' } as const
 
 const MONO = "'Geist Mono',monospace"
 
-type SectionId = 'general' | 'connections' | 'quickReplies' | 'quickPrompt' | 'claude' | 'notifications' | 'github' | 'sessions' | 'doctor' | 'about'
+type SectionId = 'general' | 'connections' | 'quickReplies' | 'quickPrompt' | 'phone' | 'claude' | 'notifications' | 'github' | 'sessions' | 'doctor' | 'about'
 
 const SECTIONS: { id: SectionId; icon: string; label: string; sub: string }[] = [
   { id: 'general', icon: 'contrast', label: 'General', sub: 'How Kokpit looks' },
   { id: 'connections', icon: 'cable', label: 'Connections', sub: 'Claude uses these to read your tasks, open pull requests and post updates' },
   { id: 'quickReplies', icon: 'quickreply', label: 'Quick replies', sub: 'Ready messages you can drop into the message box from the button next to the paperclip' },
   { id: 'quickPrompt', icon: 'keyboard_command_key', label: 'Quick prompt', sub: 'Send a screenshot and a message to Claude from any app' },
+  { id: 'phone', icon: 'smartphone', label: 'Phone access', sub: 'Use your sessions from your phone over your own Tailscale network' },
   { id: 'claude', icon: 'bolt', label: 'Claude', sub: 'Defaults for new sessions and which Claude Code runs them' },
   { id: 'notifications', icon: 'notifications', label: 'Notifications', sub: 'macOS alerts for sessions, pull requests and meetings' },
   { id: 'github', icon: 'merge', label: 'GitHub', sub: 'The pull requests page and the count in the sidebar' },
@@ -180,6 +184,98 @@ function QuickPromptSettings({ settings, save }: { settings: KokpitSettings | nu
         </button>
       </Row>
     </Group>
+  )
+}
+
+function PhoneAccessSettings({ settings, save }: { settings: KokpitSettings | null; save: (patch: Partial<KokpitSettings>) => Promise<unknown> }) {
+  const api = window.kokpit
+  const enabled = settings?.mobileAccess ?? false
+  const [status, setStatus] = useState<MobileStatus | null>(null)
+  const [qr, setQr] = useState('')
+  const [confirmReset, setConfirmReset] = useState(false)
+
+  useEffect(() => {
+    if (!api) return
+    let alive = true
+    const load = () => void api.mobile.status().then((s) => alive && setStatus(s))
+    load()
+    // Tailscale can come up while this screen is open, and phones connect and leave.
+    const t = setInterval(load, 3000)
+    return () => {
+      alive = false
+      clearInterval(t)
+    }
+  }, [api, enabled])
+
+  useEffect(() => {
+    if (!status?.url) return setQr('')
+    let alive = true
+    void QRCode.toDataURL(status.url, { margin: 1, width: 360 }).then((d) => alive && setQr(d))
+    return () => {
+      alive = false
+    }
+  }, [status?.url])
+
+  return (
+    <>
+      <Group>
+        <Row
+          label="Phone access"
+          hint="Open Kokpit on your phone: see your sessions, answer Claude, approve requests and start new sessions. It only works over your Tailscale network, and only phones that scanned the code below can connect."
+        >
+          <Toggle label="Phone access" on={enabled} onChange={(v) => void save({ mobileAccess: v })} />
+        </Row>
+      </Group>
+      {enabled && status && !status.running && (
+        <Group>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '14px 0', fontSize: 12.5, lineHeight: 1.55, color: 'var(--tx2)' }}>
+            <span style={{ color: 'var(--wait-tx)', fontWeight: 500 }}>{status.reason || 'Starting…'}</span>
+            <span>
+              Phone access needs Tailscale, a free private network between your own devices. Install it on this Mac and on your phone from tailscale.com/download, sign in
+              with the same account on both, and this screen shows the code within a few seconds.
+            </span>
+          </div>
+        </Group>
+      )}
+      {enabled && status?.running && (
+        <Group title="Pair a phone">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 20, padding: '16px 0' }}>
+            {qr && <img src={qr} alt="Pairing code for Kokpit on your phone" width={180} height={180} style={{ borderRadius: 8, background: '#fff', flexShrink: 0 }} />}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12.5, lineHeight: 1.55, color: 'var(--tx2)', minWidth: 0 }}>
+              <span style={{ color: 'var(--tx)', fontWeight: 500 }}>Scan this with your phone&apos;s camera</span>
+              <span>
+                Tailscale has to be on on the phone. To keep it like an app, use Share → Add to Home Screen, open it, and paste this link there (copy it here, paste on the
+                phone).
+              </span>
+              <span>Anyone with this code can run Claude on this Mac in any folder, and Claude can run commands, so do not share it.</span>
+              <span>
+                <CopyLink url={status.url} boxed />
+              </span>
+              <span style={pathStyle}>
+                {status.address} · {status.clients === 1 ? '1 phone connected' : `${status.clients} phones connected`}
+              </span>
+            </div>
+          </div>
+          <Row label="New pairing code" hint="Makes a new code and signs out every phone that is paired now">
+            {confirmReset ? (
+              <>
+                <Action onClick={() => setConfirmReset(false)}>Cancel</Action>
+                <Action
+                  onClick={() => {
+                    setConfirmReset(false)
+                    void api?.mobile.resetToken().then(setStatus)
+                  }}
+                >
+                  Sign out phones
+                </Action>
+              </>
+            ) : (
+              <Action onClick={() => setConfirmReset(true)}>New code</Action>
+            )}
+          </Row>
+        </Group>
+      )}
+    </>
   )
 }
 
@@ -684,6 +780,8 @@ export function SettingsPage({
             {section === 'quickReplies' && <QuickRepliesSettings />}
 
             {section === 'quickPrompt' && <QuickPromptSettings settings={settings} save={save} />}
+
+            {section === 'phone' && <PhoneAccessSettings settings={settings} save={save} />}
 
             {section === 'claude' && (
               <>

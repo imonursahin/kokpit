@@ -54,5 +54,6 @@ export const loadReplies = (): QuickReply[] => parseReplies(localStorage.getItem
 export const saveReplies = (list: QuickReply[]): QuickReply[] => {
   const clean = cleanReplies(list)
   localStorage.setItem(QUICK_KEY, JSON.stringify(clean))
+  if (typeof window !== 'undefined') window.kokpit?.mobile?.setQuickReplies(clean)
   return clean
 }

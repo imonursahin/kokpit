@@ -43,6 +43,7 @@ import { listFiles, rankFiles } from './files'
 import { editorUrl } from './editor'
 import { appendMemory, runShell } from './shell'
 import { PROJECTS_DIR, SessionStore } from './sessions/store'
+import { MobileServer, phoneTagPatch, type MobileHandler } from './mobile'
 
 const log = (msg: string) => console.log(`[kokpit] ${msg}`)
 
@@ -61,6 +62,18 @@ export function registerIpc(
 ): () => void {
   const store = new SessionStore(join(app.getPath('userData'), 'session-index.json'), PROJECTS_DIR, log, readCliStatuses)
   const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'))
+  // Channels the phone page may call. Each one is the same handler the desktop window uses.
+  const phoneHandlers = new Map<string, MobileHandler>()
+  const phoneHandle: typeof ipcMain.handle = (channel, fn) => {
+    ipcMain.handle(channel, fn)
+    phoneHandlers.set(channel, (...args) => fn(undefined as never, ...args))
+  }
+  const phone = new MobileServer({
+    root: join(import.meta.dirname, '../renderer'),
+    tokenFile: join(app.getPath('userData'), 'mobile-token'),
+    handlers: phoneHandlers,
+    log
+  })
   let claudeExecutable = ''
   const showNotices = (list: Notice[], force = false) => {
     void settings.get().then((s) => {
@@ -102,6 +115,7 @@ export function registerIpc(
   let home = assistantHome('')
   void settings.get().then(async (s) => {
     opts.onSettings?.(s)
+    void phone.apply(s.mobileAccess).catch((err: Error) => log(`phone access: ${err.message}`))
     claudeExecutable = s.claudeExecutable
     home = assistantHome(s.assistantHome)
     await ensureAssistantHome(home).catch((err: Error) => log(`assistant folder: ${err.message}`))
@@ -113,6 +127,7 @@ export function registerIpc(
   void kokpitSessions.load()
   const runner = new Runner((e) => {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send('runner:event', e)
+    phone.emit('runner:event', e)
     if (e.type === 'started') kokpitSessions.add(e.sessionId)
     if (e.type === 'state') kokpitSessions.add(e.session.sessionId)
     if (e.type === 'state') {
@@ -196,13 +211,14 @@ export function registerIpc(
       saveState()
       watchSessions(items)
       for (const win of BrowserWindow.getAllWindows()) win.webContents.send('sessions:changed', items)
+      phone.emit('sessions:changed', items)
     } catch (err) {
       log(`session refresh failed: ${(err as Error).message}`)
     }
   }
 
   const revertable = new Map<string, { root: string; paths: Set<string> }>()
-  ipcMain.handle('sessions:list', () => refresh())
+  phoneHandle('sessions:list', () => refresh())
   ipcMain.handle('app:user', async () => {
     const git = async (key: string) => {
       try {
@@ -214,31 +230,31 @@ export function registerIpc(
     const [name, email] = await Promise.all([git('user.name'), git('user.email')])
     return { name: name || 'You', email }
   })
-  ipcMain.handle('sessions:subagent', async (_e, id: unknown, agentId: unknown) => {
+  phoneHandle('sessions:subagent', async (_e, id: unknown, agentId: unknown) => {
     if (typeof id !== 'string' || typeof agentId !== 'string') throw new Error('invalid subagent request')
     const item = store.items().find((i) => i.id === id)
     if (!item) throw new Error(`session ${id} not found`)
     return buildSubagentDetail(item, agentId)
   })
-  ipcMain.handle('sessions:workflow', async (_e, id: unknown, runId: unknown) => {
+  phoneHandle('sessions:workflow', async (_e, id: unknown, runId: unknown) => {
     if (typeof id !== 'string' || typeof runId !== 'string') throw new Error('invalid workflow request')
     const item = store.items().find((i) => i.id === id)
     if (!item) throw new Error(`session ${id} not found`)
     return readWorkflowRun(item, runId)
   })
-  ipcMain.handle('sessions:taskOutput', async (_e, id: unknown, taskId: unknown) => {
+  phoneHandle('sessions:taskOutput', async (_e, id: unknown, taskId: unknown) => {
     if (typeof id !== 'string' || typeof taskId !== 'string') throw new Error('invalid task output request')
     const item = store.items().find((i) => i.id === id)
     if (!item) throw new Error(`session ${id} not found`)
     return readTaskOutput(item, taskId)
   })
-  ipcMain.handle('sessions:toolImage', async (_e, id: unknown, toolUseId: unknown, index: unknown) => {
+  phoneHandle('sessions:toolImage', async (_e, id: unknown, toolUseId: unknown, index: unknown) => {
     if (typeof id !== 'string' || typeof toolUseId !== 'string' || typeof index !== 'number') throw new Error('invalid image request')
     const item = withLive(store.items()).find((i) => i.id === id)
     if (!item) throw new Error(`session ${id} not found`)
     return readToolImage(item, toolUseId, index)
   })
-  ipcMain.handle('sessions:detail', async (_e, id: unknown, maxTurns: unknown) => {
+  phoneHandle('sessions:detail', async (_e, id: unknown, maxTurns: unknown) => {
     if (typeof id !== 'string') throw new Error('session id must be a string')
     const item = withLive(store.items()).find((i) => i.id === id) ?? (await refresh()).find((i) => i.id === id)
     if (!item) throw new Error(`session ${id} not found`)
@@ -251,7 +267,7 @@ export function registerIpc(
     else revertable.delete(id)
     return detail
   })
-  ipcMain.handle('sessions:rename', async (_e, id: unknown, title: unknown) => {
+  phoneHandle('sessions:rename', async (_e, id: unknown, title: unknown) => {
     if (typeof id !== 'string' || typeof title !== 'string') throw new Error('invalid rename')
     const clean = title.replace(/\s+/g, ' ').trim().slice(0, 120)
     if (!clean) throw new Error('Title cannot be empty')
@@ -315,8 +331,8 @@ export function registerIpc(
     if (typeof id === 'string' && id.startsWith('pending-')) throw new Error('Send a first message, then open the terminal.')
     return shells.open(assertSessionId(id), cwd, cols, rows)
   })
-  ipcMain.handle('runner:btw', (_e, id: unknown, cwd: unknown, question: unknown) => runner.btw(id, cwd, question))
-  ipcMain.handle('runner:fork', (_e, id: unknown, req: unknown) => runner.fork(id, req))
+  phoneHandle('runner:btw', (_e, id: unknown, cwd: unknown, question: unknown) => runner.btw(id, cwd, question))
+  phoneHandle('runner:fork', (_e, id: unknown, req: unknown) => runner.fork(id, req))
   ipcMain.handle('changes:diff', (_e, cwd: unknown) => {
     if (typeof cwd !== 'string' || !cwd.startsWith('/')) throw new Error('This session has no folder')
     return workingTreeFiles(cwd)
@@ -533,15 +549,49 @@ export function registerIpc(
   ipcMain.handle('github:prsByUrl', (_e, urls: unknown) => integrations.pullRequestsByUrl(urls))
 
   ipcMain.handle('settings:get', () => settings.get())
+  // The phone gets the new-session defaults and session tags, not paths or the rest of the settings.
+  const phoneSettings = (s: KokpitSettings) => ({
+    defaultModel: s.defaultModel,
+    defaultEffort: s.defaultEffort,
+    defaultMode: s.defaultMode,
+    sessionTags: s.sessionTags,
+    sessionTagOf: s.sessionTagOf
+  })
   const applySettings = async (patch: unknown) => {
     const next = await settings.update(patch, (candidate) => ensureAssistantHome(assistantHome(candidate.assistantHome)))
     opts.onSettings?.(next)
+    phone.emit('settings:changed', phoneSettings(next))
+    await phone.apply(next.mobileAccess).catch((err: Error) => log(`phone access: ${err.message}`))
     void broadcast()
     claudeExecutable = next.claudeExecutable
     home = assistantHome(next.assistantHome)
     return next
   }
   ipcMain.handle('settings:update', (_e, patch: unknown) => applySettings(patch))
+  phoneHandlers.set('settings:get', async () => phoneSettings(await settings.get()))
+  // The phone can only change session tags. The settings parser drops unknown tags and bad ids.
+  phoneHandlers.set('settings:update', async (patch: unknown) => {
+    const saved = await applySettings({ sessionTagOf: phoneTagPatch((await settings.get()).sessionTagOf, patch) })
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send('settings:changed', saved)
+    return phoneSettings(saved)
+  })
+  phoneHandlers.set('remote:list', () => [])
+  // Quick replies live in the desktop window's storage; it sends them here so the phone can show them too.
+  let quickReplies: { title: string; message: string }[] = []
+  phoneHandlers.set('quickReplies:get', () => quickReplies)
+  const onQuickReplies = (_e: unknown, list: unknown) => {
+    if (!Array.isArray(list)) return
+    quickReplies = list
+      .filter((r): r is { title: string; message: string } => typeof r?.title === 'string' && typeof r?.message === 'string')
+      .slice(0, 12)
+      .map((r) => ({ title: r.title.slice(0, 30), message: r.message.slice(0, 4000) }))
+  }
+  ipcMain.on('mobile:quickReplies', onQuickReplies)
+  ipcMain.handle('mobile:status', () => phone.status())
+  ipcMain.handle('mobile:resetToken', async () => {
+    await phone.resetToken()
+    return phone.status()
+  })
   ipcMain.handle('settings:export', async (e, ui: unknown) => {
     const win = BrowserWindow.fromWebContents(e.sender)
     const day = new Date().toISOString().slice(0, 10)
@@ -640,6 +690,7 @@ export function registerIpc(
     store.reset()
     const items = await refresh()
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send('sessions:changed', items)
+    phone.emit('sessions:changed', items)
     return true
   })
   ipcMain.handle('dialog:pickFiles', async (e) => {
@@ -650,29 +701,32 @@ export function registerIpc(
     return res.canceled ? [] : res.filePaths
   })
 
-  ipcMain.handle('runner:list', () => runner.list())
-  ipcMain.handle('runner:start', (_e, req: unknown) => {
+  phoneHandle('runner:list', () => runner.list())
+  phoneHandle('runner:start', (_e, req: unknown) => {
     notOnPhone((req as { resumeId?: unknown } | null)?.resumeId)
     return runner.start(req as never)
   })
-  ipcMain.handle('runner:send', (_e, id: unknown, text: unknown, images: unknown, settings: unknown) => {
+  phoneHandle('runner:send', (_e, id: unknown, text: unknown, images: unknown, settings: unknown) => {
     notOnPhone(id)
     return runner.send(id, text, images, settings)
   })
-  ipcMain.handle('runner:respond', (_e, id: unknown, requestId: unknown, decision: unknown, note: unknown, answers: unknown) =>
+  phoneHandle('runner:respond', (_e, id: unknown, requestId: unknown, decision: unknown, note: unknown, answers: unknown) =>
     runner.respond(id, requestId, decision, note, answers)
   )
-  ipcMain.handle('runner:interrupt', (_e, id: unknown) => runner.interrupt(id))
-  ipcMain.handle('runner:restart', (_e, id: unknown, idle: unknown) => runner.restart(id, idle))
-  ipcMain.handle('runner:stopTask', (_e, id: unknown, taskId: unknown) => runner.stopTask(id, taskId))
-  ipcMain.handle('runner:commands', (_e, cwd: unknown) => runner.commands(cwd))
-  ipcMain.handle('runner:models', () => runner.models())
-  ipcMain.handle('runner:cancelQueued', (_e, id: unknown, uuid: unknown) => runner.cancelQueued(id, uuid))
-  ipcMain.handle('runner:rewindFiles', (_e, id: unknown, cwd: unknown, uuid: unknown, dryRun: unknown) => runner.rewindFiles(id, cwd, uuid, dryRun))
+  phoneHandle('runner:interrupt', (_e, id: unknown) => runner.interrupt(id))
+  phoneHandle('runner:restart', (_e, id: unknown, idle: unknown) => {
+    notOnPhone(id)
+    return runner.restart(id, idle)
+  })
+  phoneHandle('runner:stopTask', (_e, id: unknown, taskId: unknown) => runner.stopTask(id, taskId))
+  phoneHandle('runner:commands', (_e, cwd: unknown) => runner.commands(cwd))
+  phoneHandle('runner:models', () => runner.models())
+  phoneHandle('runner:cancelQueued', (_e, id: unknown, uuid: unknown) => runner.cancelQueued(id, uuid))
+  phoneHandle('runner:rewindFiles', (_e, id: unknown, cwd: unknown, uuid: unknown, dryRun: unknown) => runner.rewindFiles(id, cwd, uuid, dryRun))
   ipcMain.handle('shell:run', (_e, cwd: unknown, command: unknown) => runShell(cwd, command))
   ipcMain.handle('memory:append', (_e, target: unknown, cwd: unknown, note: unknown) => appendMemory(target, cwd, note))
-  ipcMain.handle('files:mention', async (_e, cwd: unknown, query: unknown) => rankFiles(await listFiles(cwd), typeof query === 'string' ? query.slice(0, 200) : ''))
-  ipcMain.handle('runner:setMode', (_e, id: unknown, mode: unknown) => runner.setMode(id, mode))
+  phoneHandle('files:mention', async (_e, cwd: unknown, query: unknown) => rankFiles(await listFiles(cwd), typeof query === 'string' ? query.slice(0, 200) : ''))
+  phoneHandle('runner:setMode', (_e, id: unknown, mode: unknown) => runner.setMode(id, mode))
 
   return () => {
     clearInterval(tick)
@@ -683,6 +737,10 @@ export function registerIpc(
     clearTimeout(planFirst)
     ipcMain.removeListener('tray:unread', onUnread)
     ipcMain.removeListener('sessions:pinned', onPinned)
+    ipcMain.removeListener('mobile:quickReplies', onQuickReplies)
+    ipcMain.removeHandler('mobile:status')
+    ipcMain.removeHandler('mobile:resetToken')
+    void phone.dispose()
     clearInterval(planTick)
     if (timer) clearTimeout(timer)
     watcher?.close()

@@ -83,7 +83,7 @@ export function Status({ status, label }: { status: SessionStatus; label?: boole
           }}
         >
           {glyph}
-          <span>{text}</span>
+          <span className="status-text">{text}</span>
         </span>
       ) : (
         glyph

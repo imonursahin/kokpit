@@ -45,7 +45,7 @@ function CardButton({
       }}
     >
       {children}
-      <span style={{ font: "400 11px/1 'Geist Mono',monospace", ...(primary ? { opacity: 0.6 } : { color: 'var(--tx3)' }) }}>
+      <span className="key-hint" style={{ font: "400 11px/1 'Geist Mono',monospace", ...(primary ? { opacity: 0.6 } : { color: 'var(--tx3)' }) }}>
         {hint}
       </span>
     </button>
@@ -266,7 +266,7 @@ export function ApprovalCard({
               >
                 {request.rule}
               </span>
-              {!safe && <span style={{ font: "400 11px/1 'Geist Mono',monospace", color: 'var(--tx3)' }}>A</span>}
+              {!safe && <span className="key-hint" style={{ font: "400 11px/1 'Geist Mono',monospace", color: 'var(--tx3)' }}>A</span>}
             </button>
           )}
           <span style={{ flex: 1 }} />

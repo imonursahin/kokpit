@@ -14,6 +14,7 @@ export default defineConfig({
   },
   renderer: {
     resolve: { alias: { '@': resolve('src/renderer/src'), '@shared': resolve('src/shared') } },
-    plugins: [react()]
+    plugins: [react()],
+    build: { rollupOptions: { input: { index: resolve('src/renderer/index.html'), mobile: resolve('src/renderer/mobile.html') } } }
   }
 })

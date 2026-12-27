@@ -1,0 +1,42 @@
+/* Phone page only. The session screen is the desktop one; these rules hide what does not fit
+   or does not work from a phone (keyboard hints, the Mac file picker, the side panel). */
+.hdr-crumb,
+.composer-hint,
+.key-hint,
+.hdr-ctx-bar,
+header.drag .status-text,
+[aria-label='Attach file'],
+[aria-label='Show panel'],
+[aria-label='Hide panel'] {
+  display: none !important;
+}
+
+body {
+  background: var(--bg);
+}
+
+/* The header stats pill only holds elapsed time and cost when there is no context meter;
+   both are hidden at this width, so drop the empty pill too. */
+.drag span:has(> .hdr-elapsed, > .hdr-cost):not(:has(> :not(.hdr-elapsed, .hdr-cost))) {
+  display: none !important;
+}
+
+/* Keyboard hints do nothing on a touch screen, and the header status shows only its icon (the
+   session list already says it in words). Tighter spacing leaves room for the title on small phones. */
+header.drag {
+  padding: 10px 12px !important;
+}
+header.drag > div:first-child {
+  gap: 6px !important;
+}
+header.drag .title-edit-wrap {
+  min-width: 48px !important;
+}
+header.drag span:has(> .status-text) {
+  padding: 0 4px !important;
+}
+
+/* The model, effort and mode button shortens its label instead of pushing the Stop button over it. */
+.composer-settings {
+  min-width: 0;
+}

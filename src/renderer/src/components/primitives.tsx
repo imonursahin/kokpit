@@ -45,6 +45,7 @@ export function Spinner({ size = 12, width = 2 }: { size?: number; width?: numbe
 export function Kbd({ children, style }: { children: ReactNode; style?: CSSProperties }) {
   return (
     <span
+      className="key-hint"
       style={{
         font: "500 10.5px/1 'Geist Mono',monospace",
         color: 'var(--tx3)',
@@ -63,6 +64,7 @@ export function Kbd({ children, style }: { children: ReactNode; style?: CSSPrope
 export function KeyHint({ children, inverted }: { children: ReactNode; inverted?: boolean }) {
   return (
     <span
+      className="key-hint"
       style={{
         font: "400 11px/1 'Geist Mono',monospace",
         ...(inverted ? { opacity: 0.6 } : { color: 'var(--tx3)' })
