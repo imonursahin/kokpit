@@ -4,18 +4,26 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import type { LiveState } from '../shared/runner'
-import { CONTINUE_PROMPT, ControlSocket, handToPhone, type HandDeps } from './control'
+import { CONTINUE_PROMPT, ControlError, ControlSocket, handToPhone, parseNewSession, type ControlHandlers, type HandDeps } from './control'
 
-const call = (socketPath: string, method: string, path: string) =>
+const call = (socketPath: string, method: string, path: string, body?: string) =>
   new Promise<{ status: number; body: Record<string, unknown> }>((resolve, reject) => {
-    const req = request({ socketPath, method, path }, (res) => {
+    const req = request({ socketPath, method, path, headers: body === undefined ? {} : { 'Content-Type': 'application/json' } }, (res) => {
       let data = ''
       res.on('data', (c) => (data += c))
       res.on('end', () => resolve({ status: res.statusCode ?? 0, body: JSON.parse(data) }))
     })
     req.on('error', reject)
-    req.end()
+    req.end(body)
   })
+
+const setupWith = async (handlers: Partial<ControlHandlers>) => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'kokpit-ctl-')), 'control')
+  const file = join(dir, 'kokpit.sock')
+  const ctl = new ControlSocket(file, { toPhone: async () => ({ url: '' }), ...handlers })
+  await ctl.start()
+  return { ctl, file }
+}
 
 const setup = async (toPhone: (id: string) => Promise<{ url: string }>) => {
   const dir = join(mkdtempSync(join(tmpdir(), 'kokpit-ctl-')), 'control')
@@ -83,6 +91,54 @@ test('a second Kokpit does not take over a socket that is still answering', asyn
   const { ctl, file } = await setup(async () => ({ url: '' }))
   await expect(new ControlSocket(file, { toPhone: async () => ({ url: '' }) }).start()).rejects.toThrow(/Another Kokpit/)
   expect((await call(file, 'GET', '/x')).status).toBe(404)
+  await ctl.dispose()
+})
+
+test('POST /send/<id> passes the message to the session, and its errors keep their status', async () => {
+  const seen: [string, string][] = []
+  const { ctl, file } = await setupWith({
+    send: async (id, message) => {
+      if (id === 'gone') throw new ControlError('Session gone not found', 404)
+      seen.push([id, message])
+      return { ok: true, id, resumed: true }
+    }
+  })
+  expect(await call(file, 'POST', '/send/abc-1', JSON.stringify({ message: 'devam' }))).toEqual({ status: 200, body: { ok: true, id: 'abc-1', resumed: true } })
+  expect(seen).toEqual([['abc-1', 'devam']])
+  expect(await call(file, 'POST', '/send/gone', JSON.stringify({ message: 'x' }))).toEqual({ status: 404, body: { error: 'Session gone not found' } })
+  expect(await call(file, 'POST', '/send/abc-1', JSON.stringify({ message: '   ' }))).toEqual({ status: 400, body: { error: '"message" is required' } })
+  expect(await call(file, 'POST', '/send/abc-1', '{oops')).toEqual({ status: 400, body: { error: 'The body is not valid JSON' } })
+  expect(await call(file, 'POST', '/send/abc-1', '["devam"]')).toEqual({ status: 400, body: { error: 'The body must be a JSON object' } })
+  expect((await call(file, 'GET', '/send/abc-1')).status).toBe(405)
+  expect(seen).toHaveLength(1)
+  await ctl.dispose()
+})
+
+test('POST /new opens a session with the given name, message and repo and returns its id', async () => {
+  const seen: unknown[] = []
+  const { ctl, file } = await setupWith({ create: async (req) => (seen.push(req), { id: 'new-1', name: req.name }) })
+  expect(await call(file, 'POST', '/new', JSON.stringify({ name: ' dummy-task ', message: 'test mesajı' }))).toEqual({ status: 200, body: { id: 'new-1', name: 'dummy-task' } })
+  expect(seen).toEqual([{ name: 'dummy-task', message: 'test mesajı', repo: '' }])
+  expect(await call(file, 'POST', '/new', JSON.stringify({ message: 'no name' }))).toEqual({ status: 400, body: { error: '"name" is required' } })
+  expect(await call(file, 'POST', '/new', JSON.stringify({ name: 'x', repo: 5 }))).toEqual({ status: 400, body: { error: '"repo" must be a string' } })
+  expect(seen).toHaveLength(1)
+  await ctl.dispose()
+})
+
+test('a new session needs a short name, message and repo are optional', () => {
+  expect(parseNewSession({ name: 'a', repo: ' web ' })).toEqual({ name: 'a', message: '', repo: 'web' })
+  expect(() => parseNewSession({ name: 'x'.repeat(121) })).toThrow(/longer than 120/)
+  expect(() => parseNewSession({ name: 3 })).toThrow('"name" must be a string')
+})
+
+test('GET /sessions returns the session list, and a body that is too large is refused', async () => {
+  const list = { updatedAt: '2026-12-27T10:00:00.000Z', sessions: [{ id: 's1', name: 'p90', status: 'done' }] }
+  const { ctl, file } = await setupWith({ sessions: async () => list, send: async () => ({ ok: true }) })
+  expect(await call(file, 'GET', '/sessions')).toEqual({ status: 200, body: list })
+  expect((await call(file, 'POST', '/sessions')).status).toBe(405)
+  const big = await call(file, 'POST', '/send/s1', JSON.stringify({ message: 'x'.repeat(1_100_000) })).catch(() => ({ status: 413, body: {} }))
+  expect(big.status).toBe(413)
+  expect((await call(file, 'GET', '/nope')).body['error']).toMatch(/POST \/send\/<session id>, POST \/new, GET \/sessions/)
   await ctl.dispose()
 })
 

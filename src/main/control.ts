@@ -1,10 +1,73 @@
-import { createServer, type Server } from 'node:http'
+import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { connect } from 'node:net'
 import { chmod, mkdir, rm } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { LiveState } from '../shared/runner'
 
-export type ControlHandlers = { toPhone: (sessionId: string) => Promise<{ url: string }> }
+export type NewSessionRequest = { name: string; message: string; repo: string }
+
+export type ControlHandlers = {
+  toPhone: (sessionId: string) => Promise<{ url: string }>
+  send?: (sessionId: string, message: string) => Promise<object>
+  create?: (req: NewSessionRequest) => Promise<{ id: string; name: string }>
+  sessions?: () => Promise<unknown>
+}
+
+const MAX_BODY = 1_000_000
+const ROUTES = 'POST /remote/<session id>, POST /send/<session id>, POST /new, GET /sessions'
+
+export class ControlError extends Error {
+  constructor(
+    message: string,
+    readonly status = 400
+  ) {
+    super(message)
+  }
+}
+
+function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks: Buffer[] = []
+    req.on('data', (c: Buffer) => {
+      size += c.length
+      if (size > MAX_BODY) {
+        reject(new ControlError('The body is too large', 413))
+        req.destroy()
+        return
+      }
+      chunks.push(c)
+    })
+    req.on('error', reject)
+    req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8').trim()
+      if (!text) return resolve({})
+      try {
+        const v: unknown = JSON.parse(text)
+        if (typeof v !== 'object' || v === null || Array.isArray(v)) return reject(new ControlError('The body must be a JSON object'))
+        resolve(v as Record<string, unknown>)
+      } catch {
+        reject(new ControlError('The body is not valid JSON'))
+      }
+    })
+  })
+}
+
+const text = (v: unknown, field: string, required: boolean): string => {
+  if (v === undefined || v === null) {
+    if (required) throw new ControlError(`"${field}" is required`)
+    return ''
+  }
+  if (typeof v !== 'string') throw new ControlError(`"${field}" must be a string`)
+  if (required && !v.trim()) throw new ControlError(`"${field}" is required`)
+  return v
+}
+
+export function parseNewSession(body: Record<string, unknown>): NewSessionRequest {
+  const name = text(body['name'], 'name', true).trim()
+  if (name.length > 120) throw new ControlError('"name" is longer than 120 characters')
+  return { name, message: text(body['message'], 'message', false), repo: text(body['repo'], 'repo', false).trim() }
+}
 
 export const CONTINUE_PROMPT = 'You were stopped so the user can follow this session on their phone. Continue where you left off.'
 
@@ -70,7 +133,8 @@ export async function handToPhone(id: string, d: HandDeps): Promise<{ url: strin
 
 /**
  * A local door for Claude sessions: `curl --unix-socket <file> -X POST http://kokpit/remote/<id>` hands that session
- * to the user's phone. The socket sits in a folder only this user can open, so no token is needed.
+ * to the user's phone, /send and /new message or open sessions, GET /sessions lists them. The socket sits in a folder
+ * only this user can open, so no token is needed.
  */
 export class ControlSocket {
   private server: Server | null = null
@@ -95,14 +159,39 @@ export class ControlSocket {
         res.writeHead(status, { 'Content-Type': 'application/json' })
         res.end(`${JSON.stringify(body)}\n`)
       }
-      const m = /^\/remote\/([^/?#]+)$/.exec(req.url ?? '')
-      if (!m) return reply(404, { error: 'Not found. Use POST /remote/<session id>.' })
-      if (req.method !== 'POST') return reply(405, { error: 'Use POST' })
-      req.resume()
-      this.handlers.toPhone(m[1] ?? '').then(
-        (r) => reply(200, r.url ? { ok: true, url: r.url } : { ok: true, url: '', note: 'Remote Control is starting but has no link yet. The session shows up in the Claude app shortly.' }),
-        (err: Error) => reply(400, { error: err.message })
-      )
+      const fail = (err: unknown) => reply(err instanceof ControlError ? err.status : 400, { error: err instanceof Error ? err.message : String(err) })
+      const url = (req.url ?? '').split('?')[0] ?? ''
+      const route = (pattern: RegExp, method: string): string[] | null => {
+        const m = pattern.exec(url)
+        if (!m) return null
+        if (req.method !== method) throw new ControlError(`Use ${method}`, 405)
+        return m.slice(1)
+      }
+      const run = async () => {
+        const remote = route(/^\/remote\/([^/#]+)$/, 'POST')
+        if (remote) {
+          req.resume()
+          const r = await this.handlers.toPhone(remote[0] ?? '')
+          return reply(200, r.url ? { ok: true, url: r.url } : { ok: true, url: '', note: 'Remote Control is starting but has no link yet. The session shows up in the Claude app shortly.' })
+        }
+        const send = route(/^\/send\/([^/#]+)$/, 'POST')
+        if (send) {
+          if (!this.handlers.send) throw new ControlError('Not available', 404)
+          const message = text((await readJson(req))['message'], 'message', true)
+          return reply(200, await this.handlers.send(send[0] ?? '', message))
+        }
+        if (route(/^\/new$/, 'POST')) {
+          if (!this.handlers.create) throw new ControlError('Not available', 404)
+          return reply(200, await this.handlers.create(parseNewSession(await readJson(req))))
+        }
+        if (route(/^\/sessions$/, 'GET')) {
+          if (!this.handlers.sessions) throw new ControlError('Not available', 404)
+          req.resume()
+          return reply(200, (await this.handlers.sessions()) as object)
+        }
+        throw new ControlError(`Not found. Use ${ROUTES}.`, 404)
+      }
+      run().catch(fail)
     })
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)

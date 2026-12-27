@@ -22,7 +22,7 @@ import { Runner } from './runner'
 import { Terminals } from './terminal'
 import { SessionShells } from './terminal/shells'
 import { RemoteSessions } from './remote'
-import { ControlSocket, handToPhone } from './control'
+import { ControlError, ControlSocket, handToPhone, type NewSessionRequest } from './control'
 import { syncReplyCommands } from './replyCommands'
 import { playDoneSound } from './sound'
 import { caffeinate } from './keepAwake'
@@ -408,7 +408,48 @@ export function registerIpc(
     if (remote.has(id)) return remote.attach(id)
     return startRemote(id, cols, rows)
   })
+  const sendFromControl = async (rawId: string, message: string) => {
+    const id = assertSessionId(rawId)
+    notOnPhone(id)
+    const s = await settings.get()
+    if (runner.list().some((l) => l.sessionId === id)) {
+      await runner.send(id, message)
+      return { ok: true, id, resumed: false }
+    }
+    const item = withLive(store.items()).find((i) => i.id === id) ?? (await refresh()).find((i) => i.id === id)
+    if (!item?.file) throw new ControlError(`Session ${id} not found`, 404)
+    if (item.status === 'running' || item.status === 'waiting') throw new ControlError('This session is running in a terminal. Stop it there first.', 409)
+    if (!existsSync(item.cwd)) throw new ControlError(`Folder not found: ${item.cwd}`)
+    await runner.start({ cwd: item.cwd, prompt: message, resumeId: id, model: s.defaultModel, effort: s.defaultEffort, mode: s.defaultMode })
+    return { ok: true, id, resumed: true }
+  }
+  const repoFolder = (repo: string): string => {
+    if (!repo || repo.toLowerCase() === 'kokpit') return home
+    if (repo.startsWith('/')) {
+      if (!existsSync(repo)) throw new ControlError(`Folder not found: ${repo}`)
+      return repo
+    }
+    const hit = [...lastItems].sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1)).find((i) => i.repo === repo || basename(i.cwd) === repo)
+    if (!hit || !existsSync(hit.cwd)) throw new ControlError(`Unknown repo "${repo}". Pass a folder path or the name of a repo a session already used.`)
+    return hit.cwd
+  }
+  const createFromControl = async (req: NewSessionRequest) => {
+    const cwd = repoFolder(req.repo)
+    const s = await settings.get()
+    const { tempId } = await runner.start({ cwd, prompt: req.message, title: req.name, model: s.defaultModel, effort: s.defaultEffort, mode: s.defaultMode })
+    if (!req.message.trim()) return { id: tempId, name: req.name, note: 'No message was given, so Claude has not started yet and the session has no id. Send a first message from Kokpit.' }
+    for (let waited = 0; waited < 30_000; waited += 250) {
+      const id = runner.sessionIdFor(tempId)
+      if (!id) throw new ControlError('The session stopped before it started. Open Kokpit to see why.', 500)
+      if (!id.startsWith('pending-')) return { id, name: req.name }
+      await new Promise((r) => setTimeout(r, 250))
+    }
+    return { id: tempId, name: req.name, note: 'The session is starting but has no id yet. It shows up in GET /sessions shortly.' }
+  }
   const control = new ControlSocket(controlFile, {
+    send: sendFromControl,
+    create: createFromControl,
+    sessions: async () => JSON.parse(await readFile(stateFile, 'utf8').catch(() => '{"sessions":[]}')) as unknown,
     toPhone: (rawId) =>
       handToPhone(assertSessionId(rawId), {
         moving,

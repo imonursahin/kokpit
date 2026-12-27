@@ -344,6 +344,10 @@ export class Runner {
     return { tempId }
   }
 
+  sessionIdFor(id: string): string | null {
+    return this.find(id)?.key ?? null
+  }
+
   private rekey(l: Live, sessionId: string): void {
     if (l.key === sessionId) return
     const old = l.key
