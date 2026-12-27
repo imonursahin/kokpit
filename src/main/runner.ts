@@ -145,6 +145,8 @@ export function trackTask(tasks: Map<string, BackgroundTask>, msg: Record<string
   }
 }
 
+export const isHookBlock = (content: string) => /\bblocked by (?:[\w:.-]+ )?hook\b/i.test(content) && !/\bwould block\b/i.test(content)
+
 export function stateAfterResult(
   prev: LiveSession['state'],
   result: { is_error: boolean; subtype: string; errors?: string[]; result?: string },
@@ -396,7 +398,7 @@ export class Runner {
           syncTasks(l.tasks, msg.tasks)
           this.publish(l)
         } else if (msg.type === 'system' && msg.subtype === 'informational') {
-          if (/blocked by hook|blocked/i.test(msg.content)) {
+          if (isHookBlock(msg.content)) {
             l.info.lastError = msg.content.split('\n').slice(0, 3).join(' ')
             l.info.state = 'error'
           }

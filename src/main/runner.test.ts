@@ -656,3 +656,12 @@ test('sessions start with the launch flags Kokpit settings ask for, such as Clau
   expect(seen).toEqual([undefined, { chrome: null }])
   runner.dispose()
 })
+
+test('only a real hook block marks the session as failed, a report-only safety notice does not', async () => {
+  const { isHookBlock } = await import('./runner')
+  expect(isHookBlock('Operation blocked by hook:\n- no force push')).toBe(true)
+  expect(isHookBlock('Bash blocked by PreToolUse hook')).toBe(true)
+  expect(isHookBlock('[REPORT] WOULD BLOCK: BLOCKED: Bash command reads .env secrets.')).toBe(false)
+  expect(isHookBlock('mergeStateStatus BLOCKED')).toBe(false)
+  expect(isHookBlock('dev-pipeline telemetry: exported 1 run(s)')).toBe(false)
+})
