@@ -22,6 +22,7 @@ import { Runner } from './runner'
 import { Terminals } from './terminal'
 import { SessionShells } from './terminal/shells'
 import { RemoteSessions } from './remote'
+import { ControlSocket, handToPhone } from './control'
 import { playDoneSound } from './sound'
 import { caffeinate } from './keepAwake'
 import { sessionState, sessionStateNote, writeSessionState } from './sessionState'
@@ -199,7 +200,8 @@ export function registerIpc(
   }
 
   const stateFile = join(app.getPath('userData'), 'sessions-state.json')
-  const stateNote = sessionStateNote(stateFile)
+  const controlFile = join(app.getPath('userData'), 'control', 'kokpit.sock')
+  const stateNote = sessionStateNote(stateFile, controlFile)
   let unreadIds = new Set<string>()
   let pinnedIds = new Set<string>()
   let lastItems: SessionIndexItem[] = []
@@ -320,8 +322,9 @@ export function registerIpc(
   )
   const PARENT_SESSION_ENV = ['CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_PID', 'CLAUDE_AGENT_SDK_VERSION']
   const PERMISSION_MODES = new Set(['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'])
+  const moving = new Set<string>()
   const notOnPhone = (id: unknown) => {
-    if (typeof id === 'string' && remote.has(id)) throw new Error('This session is on your phone. Bring it back to Kokpit first.')
+    if (typeof id === 'string' && (remote.has(id) || moving.has(id))) throw new Error('This session is on your phone. Bring it back to Kokpit first.')
   }
   const shells = new SessionShells(
     (command, cols, rows, o) => terminals.start(command, cols, rows, o),
@@ -352,16 +355,32 @@ export function registerIpc(
   ipcMain.handle('remote:list', () => remote.list())
   ipcMain.handle('remote:attach', (_e, id: unknown) => remote.attach(assertSessionId(id)))
   ipcMain.handle('remote:stop', (_e, id: unknown) => remote.stop(assertSessionId(id)))
-  ipcMain.handle('remote:start', async (_e, rawId: unknown, cols: unknown, rows: unknown) => {
-    const id = assertSessionId(rawId)
-    if (remote.has(id)) return remote.attach(id)
+  const remoteItem = (id: string) => {
+    const live = runner.list().find((l) => l.sessionId === id)
+    const item = withLive(store.items()).find((i) => i.id === id)
+    if (!item?.file) throw new Error('Send a first message, then continue the session on your phone.')
+    if (!live && (item.status === 'running' || item.status === 'waiting')) throw new Error('This session is running in a terminal. Stop it there first.')
+    if (!existsSync(item.cwd)) throw new Error(`Folder not found: ${item.cwd}`)
+    return { item, live }
+  }
+  const idleOrThrow = (id: string) => {
     const live = runner.list().find((l) => l.sessionId === id)
     if (live && live.state !== 'idle' && live.state !== 'error') throw new Error('Claude is still working in this session. Wait for it to finish or stop it first.')
     if (live?.background?.length) throw new Error('A background task is still running in this session. Wait for it or stop it first.')
-    const item = withLive(store.items()).find((i) => i.id === id)
-    if (!item?.file) throw new Error('Send a first message, then continue the session on your phone.')
-    if (!live && item.status === 'running') throw new Error('This session is running in a terminal. Stop it there first.')
-    if (!existsSync(item.cwd)) throw new Error(`Folder not found: ${item.cwd}`)
+  }
+  const starting = new Set<string>()
+  const startRemote = async (id: string, cols: unknown, rows: unknown, prompt?: string) => {
+    if (starting.has(id)) throw new Error('This session is already moving to the phone')
+    starting.add(id)
+    try {
+      return await openRemote(id, cols, rows, prompt)
+    } finally {
+      starting.delete(id)
+    }
+  }
+  const openRemote = async (id: string, cols: unknown, rows: unknown, prompt?: string) => {
+    idleOrThrow(id)
+    const { item, live } = remoteItem(id)
     const mode = live?.mode ?? item.mode
     const args = [mcpCtx().executable || 'claude', '--resume', id, `--remote-control=${(item.title || 'Kokpit session').replace(/\s+/g, ' ').slice(0, 60)}`]
     if (PERMISSION_MODES.has(mode)) args.push('--permission-mode', mode)
@@ -370,14 +389,39 @@ export function registerIpc(
     const env: NodeJS.ProcessEnv = { ...process.env }
     for (const key of PARENT_SESSION_ENV) delete env[key]
     if (existsSync(home)) {
-      const prompt = [await assistantPrompt(home), stateNote].filter(Boolean).join('\n\n')
+      const append = [await assistantPrompt(home), stateNote].filter(Boolean).join('\n\n')
       args.push('--plugin-dir', home)
-      if (prompt) args.push(`--append-system-prompt=${prompt}`)
+      if (append) args.push(`--append-system-prompt=${append}`)
       env['CLAUDE_COWORK_MEMORY_PATH_OVERRIDE'] = memoryDir(home)
     }
-    if (live) runner.close(id)
+    if (prompt) args.push(prompt)
+    // The awaits above leave room for a message or another move to land, so check again before taking over.
+    if (remote.has(id)) return remote.attach(id)
+    idleOrThrow(id)
+    if (live || runner.list().some((l) => l.sessionId === id)) runner.close(id)
     return remote.add(id, terminals.start(args, cols, rows, { cwd: item.cwd, env }))
+  }
+  ipcMain.handle('remote:start', async (_e, rawId: unknown, cols: unknown, rows: unknown) => {
+    const id = assertSessionId(rawId)
+    if (remote.has(id)) return remote.attach(id)
+    return startRemote(id, cols, rows)
   })
+  const control = new ControlSocket(controlFile, {
+    toPhone: (rawId) =>
+      handToPhone(assertSessionId(rawId), {
+        moving,
+        onPhone: (id) => remote.has(id),
+        link: (id) => remote.list().find((r) => r.sessionId === id)?.url ?? '',
+        live: (id) => {
+          const l = runner.list().find((x) => x.sessionId === id)
+          return l ? { state: l.state, background: l.background?.length ?? 0 } : null
+        },
+        check: (id) => void remoteItem(id),
+        interrupt: (id) => runner.interrupt(id),
+        start: (id, prompt) => startRemote(id, 120, 40, prompt)
+      })
+  })
+  void control.start().catch((err: Error) => log(`session control: ${err.message}`))
   ipcMain.handle('term:mcpLogin', (_e, name: unknown, cols: unknown, rows: unknown) => {
     if (typeof name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(name)) throw new Error('Invalid server name')
     return terminals.start([mcpCtx().executable || 'claude', 'mcp', 'login', name], cols, rows)
@@ -741,6 +785,7 @@ export function registerIpc(
     ipcMain.removeHandler('mobile:status')
     ipcMain.removeHandler('mobile:resetToken')
     void phone.dispose()
+    void control.dispose()
     clearInterval(planTick)
     if (timer) clearTimeout(timer)
     watcher?.close()

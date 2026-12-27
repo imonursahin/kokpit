@@ -74,6 +74,7 @@ The sidebar has four places: **Overview**, **Sessions**, **Workstation** (Jira, 
 - One click hands a session to Claude Code's Remote Control, so you can pick it up in the Claude app on your phone
 - A QR code and link to open it; a phone icon marks the session in every list
 - "Bring back to Kokpit" returns the session here; Kokpit's message box stays locked while it is on the phone
+- From the phone, ask a session that is already on Remote Control to move another one, for example one waiting for an approval: Kokpit stops it, opens it with Remote Control and tells it to continue, so the approval shows up in the Claude app
 
 ### Phone access
 - Use Kokpit from your phone's browser: the session list with tags, then the same session screen as on the Mac, with the message box, images from the phone's photos or camera, quick replies, model, effort and mode, session tags, approvals and questions, the session's changes as a file list and diff, Restart session and new sessions
@@ -327,6 +328,7 @@ The workflow needs one repository secret, `TAP_DEPLOY_KEY`: a deploy key with wr
 - **Kokpit's own assistant**: `~/Kokpit` (its CLAUDE.md, skills, agents and memory).
 - **Jira, GitHub and Google Calendar tokens**: encrypted with the macOS Keychain in the app's data folder. They never leave this Mac. Google Calendar is read only.
 - **Continue on your phone**: runs `claude --resume <session> --remote-control` in the session's folder. The session then goes through Claude Code's Remote Control, the same as starting it from a terminal.
+- **Moving a session to the phone from another session**: Kokpit listens on a socket in its data folder (`control/kokpit.sock`) that only your user account can open. A session calls it with `curl` and the session id. Other user accounts on the Mac cannot reach it; a program running as you can, the same way it could run `claude` itself.
 - **Plan usage**: read from your Claude Code login through the Claude Agent SDK.
 - **Diff viewer**: runs `git diff` in the session's repository, read only. Revert and Open in VS Code only touch the file you pick, and only inside that repository.
 - **Quick prompt**: the screenshot is taken with macOS `screencapture` into a temporary file that is deleted right after. macOS asks for Screen Recording permission the first time.

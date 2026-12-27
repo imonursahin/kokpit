@@ -31,8 +31,8 @@ export function sessionState(items: SessionIndexItem[], unread: Set<string>, pin
   }
 }
 
-export function sessionStateNote(file: string): string {
-  return `Kokpit keeps the live list of the user's sessions in ${file}: each session's name, status (waiting, running, done, error), whether the user has not read it yet (unread), whether the user pinned it (pinned, listed first), and its last summary. Read that file when the user asks about their other sessions, and use a session's name there when messaging it with SendMessage.`
+export function sessionStateNote(file: string, control: string): string {
+  return `Kokpit keeps the live list of the user's sessions in ${file}: each session's name, id, status (waiting, running, done, error), whether the user has not read it yet (unread), whether the user pinned it (pinned, listed first), and its last summary. Read that file when the user asks about their other sessions, and use a session's name there when messaging it with SendMessage. When the user asks to move a session to their phone (for example one waiting for an approval that a message cannot give), run: curl -s -X POST --unix-socket '${control}' http://kokpit/remote/<session id>. Kokpit stops that session, reopens it with Remote Control and tells it to continue, so its approvals show up in the user's Claude app. The reply has the claude.ai link or an error.`
 }
 
 let writing: Promise<void> = Promise.resolve()
