@@ -300,6 +300,7 @@ export class Runner {
         systemPrompt: kokpit?.prompt ? { type: 'preset', preset: 'claude_code', append: kokpit.prompt } : undefined,
         permissionMode: req.mode ?? 'default',
         allowDangerouslySkipPermissions: true,
+        askWhenAutoModeCannotCheck: true,
         canUseTool: (toolName, toolInput, opts) =>
           new Promise<PermissionResult>((resolve) => {
             const l = liveRef
@@ -316,7 +317,7 @@ export class Runner {
               title,
               detail,
               input: toolInput,
-              canAlwaysAllow: !!opts.suggestions?.length && !opts.suppressAlwaysAllowRule,
+              canAlwaysAllow: !!opts.suggestions?.length && !opts.suppressAlwaysAllowRule && !opts.autoModeUnchecked,
               defaultToNo: opts.defaultToNo === true || undefined,
               createdAt: new Date().toISOString(),
               suggestions: opts.suggestions,

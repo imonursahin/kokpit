@@ -665,3 +665,25 @@ test('only a real hook block marks the session as failed, a report-only safety n
   expect(isHookBlock('mergeStateStatus BLOCKED')).toBe(false)
   expect(isHookBlock('dev-pipeline telemetry: exported 1 run(s)')).toBe(false)
 })
+
+test('when auto mode cannot check a call, the user is asked once instead of the call being refused', async () => {
+  const sdk = await import('@anthropic-ai/claude-agent-sdk')
+  type Opts = { askWhenAutoModeCannotCheck?: boolean; canUseTool: (n: string, i: Record<string, unknown>, o: Record<string, unknown>) => Promise<unknown> }
+  let options: Opts | null = null
+  vi.mocked(sdk.query).mockImplementation(((args: { options: Opts }) => {
+    options = args.options
+    return { close: vi.fn(), async *[Symbol.asyncIterator]() { await new Promise(() => {}) } }
+  }) as never)
+  const { Runner } = await import('./runner')
+  const runner = new Runner(() => {})
+  await runner.start({ cwd: process.cwd(), prompt: 'hi', mode: 'auto' })
+  await vi.waitFor(() => expect(options).not.toBeNull())
+  const o = options as unknown as Opts
+  expect(o.askWhenAutoModeCannotCheck).toBe(true)
+  const signal = new AbortController().signal
+  void o.canUseTool('Bash', { command: 'ls' }, { signal, suggestions: [{ type: 'addRules' }], autoModeUnchecked: true })
+  await vi.waitFor(() => expect(runner.list()[0]?.pending).toHaveLength(1))
+  expect(runner.list()[0]?.pending[0]?.canAlwaysAllow).toBe(false)
+  runner.dispose()
+})
+
