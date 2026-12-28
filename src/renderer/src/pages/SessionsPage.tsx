@@ -5,10 +5,81 @@ import { SelectChip } from '@/components/Menu'
 import { Icon, PrimaryButton, SecondaryButton } from '@/components/primitives'
 import { canDelete, deleteMany, rangeBetween, type DeleteResult } from '@/data/bulkDelete'
 import { dateGroup, matchesSession } from '@/data/sessionGroups'
+import { clearTags, tagCoverage, toggleBulkTag } from '@/data/bulkTags'
+import { useDismiss } from '@/data/useDismiss'
+import { TagChip } from '@/components/TagChip'
+import type { SessionTag } from '@shared/settings'
 
 export type LoadState = 'list' | 'loading' | 'empty' | 'error'
 
 type Tab = 'all' | SessionStatus
+
+const kept: { view: 'active' | 'archived'; tab: Tab; tag: string; query: string; showAll: boolean } = { view: 'active', tab: 'all', tag: '', query: '', showAll: false }
+
+function BulkTagMenu({ tags, tagOf, ids, onTagOf }: { tags: SessionTag[]; tagOf: Record<string, string[]>; ids: string[]; onTagOf: (next: Record<string, string[]>) => void }) {
+  const [open, setOpen] = useState(false)
+  const [note, setNote] = useState('')
+  const ref = useRef<HTMLDivElement>(null)
+  useDismiss(open, ref, () => setOpen(false))
+  const anyTagged = ids.some((id) => tagOf[id]?.length)
+  const item = { display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: 28, padding: '0 8px', borderRadius: 6, fontSize: 12.5, textAlign: 'left', color: 'var(--tx)', cursor: 'pointer' } as const
+  return (
+    <div ref={ref} style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 8 }}>
+      {note && <span style={{ fontSize: 12, color: 'var(--wait-tx)' }}>{note}</span>}
+      <button
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        style={{ display: 'flex', alignItems: 'center', gap: 6, height: 28, padding: '0 8px 0 10px', borderRadius: 7, border: '1px solid var(--line)', fontSize: 12.5, fontWeight: 500, cursor: 'pointer' }}
+      >
+        <Icon name="sell" size={15} color="var(--tx3)" />
+        Tag
+        <Icon name="expand_more" size={16} color="var(--tx3)" />
+      </button>
+      {open && (
+        <div role="menu" style={{ position: 'absolute', top: 32, right: 0, minWidth: 220, maxHeight: 320, overflow: 'auto', background: 'var(--panel)', borderRadius: 9, boxShadow: 'var(--pop)', border: '1px solid var(--line)', padding: 4, zIndex: 20 }}>
+          {!tags.length && <div style={{ padding: '6px 8px', fontSize: 12.5, color: 'var(--tx3)' }}>No tags yet. Add them in Settings, Sessions.</div>}
+          {tags.map((t) => {
+            const cover = tagCoverage(tagOf, ids, t.id)
+            return (
+              <button
+                key={t.id}
+                role="menuitemcheckbox"
+                aria-checked={cover === 'all' ? true : cover === 'some' ? 'mixed' : false}
+                className="menu-item"
+                title={cover === 'all' ? `Remove from all ${ids.length}` : `Add to all ${ids.length}`}
+                onClick={() => {
+                  const r = toggleBulkTag(tagOf, ids, t.id)
+                  onTagOf(r.next)
+                  setNote(r.full ? `${r.full} already had ${r.full === 1 ? 'the most tags' : 'the most tags each'}, skipped` : '')
+                }}
+                style={item}
+              >
+                <Icon name={cover === 'all' ? 'check_box' : cover === 'some' ? 'indeterminate_check_box' : 'check_box_outline_blank'} size={16} color="var(--tx2)" />
+                <TagChip name={t.name} color={t.color} />
+              </button>
+            )
+          })}
+          {anyTagged && (
+            <button
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                onTagOf(clearTags(tagOf, ids))
+                setNote('')
+                setOpen(false)
+              }}
+              style={{ ...item, color: 'var(--tx2)', borderTop: '1px solid var(--line-soft)', marginTop: 4 }}
+            >
+              <Icon name="label_off" size={16} color="var(--tx3)" />
+              Remove all tags
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'all', label: 'All' },
@@ -196,8 +267,14 @@ export function SessionsPage({
   onNew,
   onPickJira,
   onRetry,
-  onViewLogs
+  onViewLogs,
+  tags = [],
+  tagOf = {},
+  onTagOf
 }: {
+  tags?: SessionTag[]
+  tagOf?: Record<string, string[]>
+  onTagOf?: (next: Record<string, string[]>) => void
   sessions: SessionSummary[]
   state: LoadState
   errorDetail?: string
@@ -216,16 +293,19 @@ export function SessionsPage({
   onRetry: () => void
   onViewLogs: () => void
 }) {
-  const [view, setView] = useState<'active' | 'archived'>('active')
-  const [tab, setTab] = useState<Tab>('all')
-  const [tag, setTag] = useState('')
-  const [query, setQuery] = useState('')
+  const [view, setView] = useState<'active' | 'archived'>(kept.view)
+  const [tab, setTab] = useState<Tab>(kept.tab)
+  const [tag, setTag] = useState(kept.tag)
+  const [query, setQuery] = useState(kept.query)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const filterRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const pendingG = useRef(false)
 
-  const [showAll, setShowAll] = useState(false)
+  const [showAll, setShowAll] = useState(kept.showAll)
+  useEffect(() => {
+    Object.assign(kept, { view, tab, tag, query, showAll })
+  }, [view, tab, tag, query, showAll])
   const scoped = useMemo(() => {
     if (showAll) return sessions
     const since = Date.now() - RECENT_DAYS * 86_400_000
@@ -523,6 +603,7 @@ export function SessionsPage({
             Clear
           </button>
           <span style={{ flex: 1 }} />
+          {onTagOf && <BulkTagMenu tags={tags} tagOf={tagOf} ids={picked.map((p) => p.id)} onTagOf={onTagOf} />}
           <button
             onClick={() => setDialog({ phase: 'ask' })}
             style={{ height: 28, padding: '0 12px', borderRadius: 7, fontSize: 12.5, fontWeight: 500, background: 'var(--err)', color: '#fff', cursor: 'pointer' }}

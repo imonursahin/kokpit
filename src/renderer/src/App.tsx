@@ -321,6 +321,9 @@ export function App() {
           onPin={togglePin}
           pinOrder={pinOrder}
           onReorderPins={reorderPins}
+          tags={settings?.sessionTags}
+          tagOf={settings?.sessionTagOf}
+          onTagOf={settings ? (next) => void updateSettings({ sessionTagOf: next }) : undefined}
           onNew={() => setNewSession({})}
           onPickJira={() => setPage('jira')}
           onRetry={retry}
