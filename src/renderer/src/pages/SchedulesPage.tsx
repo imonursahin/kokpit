@@ -428,7 +428,7 @@ export function SchedulesPage({ onOpenSession, unread }: { onOpenSession: (id: s
             const on = draft?.id === s.id
             const repo = repos.find((r) => r.root === s.cwd)?.name ?? s.cwd.split('/').pop() ?? s.cwd
             const fresh = s.runs.some((r) => r.sessionId && unread?.has(r.sessionId))
-            const many = new Set(s.runs.flatMap((r) => (r.sessionId ? [r.sessionId] : []))).size > 1
+            const many = !s.reuse && new Set(s.runs.flatMap((r) => (r.sessionId ? [r.sessionId] : []))).size > 1
             return (
               <div
                 key={s.id}
