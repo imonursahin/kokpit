@@ -382,5 +382,5 @@ Review the pull request at $ARGUMENTS with the pr-review skill.
   write(join(kokpit, 'memory', 'staging-data.md'), '---\nname: staging-data\ndescription: Staging is reset every Monday\n---\n\nStaging data is reset every Monday at 06:00. Do not rely on rows created before that.\n')
   write(join(root, '.claude', 'CLAUDE.md'), '# Global rules\n\nReply in English. Keep answers short.\n')
 
-  return { web, checkout, infra, notifications, sessions: { refactor, retry, flaky, terraform } }
+  return { web, checkout, infra, notifications, kokpit, sessions: { refactor, retry, flaky, terraform } }
 }

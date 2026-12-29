@@ -29,7 +29,7 @@ Built with Electron, React, TypeScript and the Claude Agent SDK. It uses your ex
 
 ## Features
 
-The sidebar has four places: **Overview**, **Sessions**, **Workstation** (Jira, pull requests, calendar) and **Context** (CLAUDE.md, memory, skills, agents, commands, hooks, MCP servers, plugins). Below them, running and unread sessions sit in one list, with your 5-hour plan limit, keep-awake, theme and Settings at the bottom.
+The sidebar has five places: **Overview**, **Sessions**, **Workstation** (Jira, pull requests, calendar), **Schedules** and **Context** (CLAUDE.md, memory, skills, agents, commands, hooks, MCP servers, plugins). Below them, running and unread sessions sit in one list, with your 5-hour plan limit, keep-awake, theme and Settings at the bottom.
 
 ### Overview
 - Usage at a glance: sessions active today, today's and last 7 days' cost, a cost-per-day chart, and your plan limits with the time each one resets
@@ -48,6 +48,8 @@ The sidebar has four places: **Overview**, **Sessions**, **Workstation** (Jira, 
 - The conversation as the Claude Code CLI shows it: your messages and Claude's answers in the open, tools and thinking grouped in collapsible work blocks
 - Approvals (plan approval included, with the plan in the card), questions, retries, errors and notes behave like the CLI
 - Subagents, workflow runs and background jobs open live, and a dock lists the agents still running; read a background shell's log or stop a single job
+- Skill and workflow calls stay visible when a work block is collapsed
+- When a review gate stops a run with questions, a card lists each finding with its answers; one click puts the answer in the message box
 - The header shows context use, time and cost. Past 80% context a **Compact now** button frees space. The More menu holds Continue on phone, Restart session and Delete
 - One button sets model, effort and permission mode; slash commands and @ files autocomplete
 - Quick replies: ready messages you drop into the message box from the button next to the paperclip, managed in Settings
@@ -91,6 +93,14 @@ The sidebar has four places: **Overview**, **Sessions**, **Workstation** (Jira, 
 - From a Jira task, Kokpit offers the task's existing sessions before starting a new one
 - Leave the prompt empty to open the session and write the first message there
 
+### Schedules
+- Run a message in a repository on chosen days, every few hours, at an interval or once
+- Continue in the same session on every run, or open a fresh one each time
+- Look for new items first: a shell command (for example `gh search prs --review-requested=@me`) or a quick, read-only Claude check through your MCP servers lists what is there, and a session opens only for items it has not seen, with the item added to your message. A command check can run every 30 seconds, a Claude check every minute
+- Scheduled sessions stay out of the session lists unless they need you; the Schedules icon counts new results, and Back from one of them returns to Schedules
+- Pause, run now, see recent runs and the last check; deleting a schedule deletes the sessions it opened
+- Runs while Kokpit is open and the Mac is awake; a missed run starts once when Kokpit opens again
+
 ### Workstation
 - **Jira**: your tasks in the active sprint, grouped by status, with linked sessions and pull requests; start a session for a task or copy its link
 - **Pull requests**: your open pull requests and the ones waiting for your review, with CI checks (latest run per check) and reviews; copy a PR's link from its row
@@ -119,10 +129,10 @@ The sidebar has four places: **Overview**, **Sessions**, **Workstation** (Jira, 
 - Each event can be turned on or off; click a notification to jump to that session, PR or meeting
 
 ### Settings
-- **Connections**: GitHub, Jira and Google Calendar accounts
+- **Connections**: GitHub, Jira and Google Calendar accounts, and how often GitHub is checked
 - **Quick replies** and **Quick prompt** shortcut
 - **Backup**: export every setting, the theme and your quick replies to a JSON file, and import it on another Mac. Connections stay out of the file; values that do not fit the new Mac are skipped and listed
-- Defaults for new sessions, notifications, GitHub refresh, where sessions are read from, Doctor and About
+- Defaults for new sessions, notifications, where sessions are read from, phone access, Doctor and About
 
 ### Everywhere
 - Search across sessions, skills, agents and rules (⌘K)
@@ -190,6 +200,14 @@ The whole week.
 
 ![Calendar, this week](docs/screenshots/calendar-week.png)
 
+**Schedules**: messages that run on their own, with the last check and the next run.
+
+![Schedules](docs/screenshots/schedules.png)
+
+A schedule that checks for review requests every minute and opens a session for each new pull request.
+
+![Edit a schedule](docs/screenshots/schedule-edit.png)
+
 **CLAUDE.md**: global and per-repo instructions.
 
 ![CLAUDE.md](docs/screenshots/claude-md.png)
@@ -226,7 +244,7 @@ Discover plugins from your marketplaces.
 
 ![Discover plugins](docs/screenshots/plugins-discover.png)
 
-**Connections**: GitHub, Jira and Google Calendar accounts.
+**Connections**: GitHub, Jira and Google Calendar accounts, and how often GitHub is checked.
 
 ![Connections](docs/screenshots/connections.png)
 
@@ -241,7 +259,7 @@ Discover plugins from your marketplaces.
 | | |
 |---|---|
 | General ![General](docs/screenshots/settings-general.png) | Claude ![Claude](docs/screenshots/settings-claude.png) |
-| Notifications ![Notifications](docs/screenshots/settings-notifications.png) | GitHub ![GitHub](docs/screenshots/settings-github.png) |
+| Notifications ![Notifications](docs/screenshots/settings-notifications.png) | Phone access ![Phone access](docs/screenshots/settings-phone.png) |
 | Sessions ![Sessions](docs/screenshots/settings-sessions.png) | Doctor ![Doctor](docs/screenshots/settings-doctor.png) |
 | Quick replies ![Quick replies](docs/screenshots/settings-quick-replies.png) | Quick prompt ![Quick prompt](docs/screenshots/settings-quick-prompt.png) |
 | About ![About](docs/screenshots/settings-about.png) | |

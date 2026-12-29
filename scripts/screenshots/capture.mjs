@@ -107,10 +107,10 @@ void (async () => {
   await js(`localStorage.setItem('kokpit.theme', 'light'); localStorage.setItem('kokpit.pinned', JSON.stringify([${JSON.stringify(info.sessions.retry)}]))`)
   await reload()
 
-  await click('Overview', 'aside')
+  await clickSelector('.rail-btn[aria-label="Overview"]')
   await shot('overview')
 
-  await click('Sessions', 'aside')
+  await clickSelector('.rail-btn[aria-label="Sessions"]')
   await shot('sessions')
 
   await click('Refactor useInvoiceFilters hook', 'main')
@@ -119,7 +119,7 @@ void (async () => {
 
   await clickSelector('button[aria-label="Show diff"]')
   await wait(800)
-  await click('src/hooks/')
+  await click('useInvoiceFilters.ts')
   await wait(800)
   await shot('diff')
   await click('Full file', 'body', false)
@@ -153,6 +153,14 @@ void (async () => {
   await shot('calendar-week')
   await click('Day', 'main')
 
+  await clickSelector('.rail-btn[aria-label="Schedules"]')
+  await wait(800)
+  await shot('schedules')
+  await click('Review requests', 'main')
+  await wait(800)
+  await shot('schedule-edit')
+  await clickSelector('aside button[aria-label="Close"]')
+
   await key('4', { meta: true })
   await shot('claude-md')
   await key('m', { meta: true, shift: true })
@@ -182,7 +190,7 @@ void (async () => {
     ['Quick prompt', 'settings-quick-prompt'],
     ['Claude', 'settings-claude'],
     ['Notifications', 'settings-notifications'],
-    ['GitHub', 'settings-github'],
+    ['Phone access', 'settings-phone'],
     ['Sessions', 'settings-sessions'],
     ['Doctor', 'settings-doctor'],
     ['About', 'settings-about']
@@ -193,13 +201,13 @@ void (async () => {
 
   await js(`localStorage.setItem('kokpit.theme', 'dark')`)
   await reload()
-  await click('Overview', 'aside')
+  await clickSelector('.rail-btn[aria-label="Overview"]')
   await shot('overview-dark')
   await js(`localStorage.setItem('kokpit.theme', 'light')`)
 
   override('remote:list', () => [{ sessionId: info.sessions.refactor, url: 'https://claude.ai/code/session_demo', startedAt: new Date(nowMs - 5 * 60_000).toISOString() }])
   await reload()
-  await click('Sessions', 'aside')
+  await clickSelector('.rail-btn[aria-label="Sessions"]')
   await click('Refactor useInvoiceFilters hook', 'main')
   await wait(1500)
   await shot('phone')

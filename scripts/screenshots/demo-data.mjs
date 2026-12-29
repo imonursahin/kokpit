@@ -140,6 +140,24 @@ export function demoData(nowMs, info) {
     usageAt: new Date(nowMs).toISOString(),
     meetings: events('day').filter((e) => e.end > new Date(nowMs).toISOString())
   }
+  const untilAt = (iso) => (new Date(iso).getTime() - nowMs) / 60_000
+  const nextDay = (days, hour) => {
+    for (let offset = 0; offset <= 7; offset++) {
+      const at = new Date(nowMs)
+      at.setDate(at.getDate() + offset)
+      at.setHours(hour, 0, 0, 0)
+      if (days.includes(at.getDay()) && at.getTime() > nowMs) return untilAt(at.toISOString())
+    }
+    return null
+  }
+  const run = (scheduleId, minutes, extra = {}) => ({ scheduleId, at: iso(nowMs, -minutes), sessionId: `00000000-0000-4000-8000-${String(minutes).padStart(12, '0')}`, ...extra })
+  const schedule = (id, name, prompt, cwd, repeat, extra, runs, nextMin) => ({ id, name, prompt, cwd, repeat, enabled: true, reuse: false, updatedAt: iso(nowMs, -7 * 24 * 60), runs, nextAt: nextMin === null ? null : iso(nowMs, nextMin), running: false, ...extra })
+  const schedules = [
+    schedule('pr-reviews', 'Review requests', 'Review this pull request with the review skill. Post the review and approve it when nothing blocks, request changes when something does.', info.kokpit ?? info.web, { kind: 'every', seconds: 60 }, { check: { kind: 'command', command: "gh search prs --review-requested=@me --state=open --json url -q '.[].url'" }, lastCheck: { at: iso(nowMs, -0.4), found: 2, fresh: 0 } }, [run('pr-reviews', 18, { item: 'https://github.com/acme/web/pull/1192' }), run('pr-reviews', 95, { item: 'https://github.com/acme/checkout-service/pull/415' })], 0.6),
+    schedule('alerts', 'Alert triage', 'Find the cause of this alert from the logs and metrics and write a short summary with the next step. Do not change anything.', info.infra, { kind: 'every', seconds: 300 }, { check: { kind: 'claude', prompt: 'List the alerts firing now in production, one per line with the alert name and its target.' }, lastCheck: { at: iso(nowMs, -3), found: 1, fresh: 1 } }, [run('alerts', 3, { item: 'HighErrorRate@checkout-api 5xx above 2% for 10 minutes' })], 2),
+    schedule('sentry', 'Morning Sentry summary', 'Check new Sentry errors since yesterday and summarize the top 3 with their likely cause. Do not change any code.', info.checkout, { kind: 'days', days: [1, 2, 3, 4, 5], time: '09:00' }, { reuse: true }, [run('sentry', 6 * 60)], nextDay([1, 2, 3, 4, 5], 9)),
+    { ...schedule('deps', 'Weekly dependency check', 'List outdated dependencies and open a draft pull request for the safe minor updates.', info.web, { kind: 'days', days: [1], time: '10:00' }, {}, [], null), enabled: false }
+  ]
   const byKey = (key) => issues.find((i) => i.key === key) ?? null
   const status = { current: '0.1.60', checkedAt: new Date(nowMs).toISOString(), hasUpdate: false, canUpdate: true }
   return {
@@ -168,6 +186,7 @@ export function demoData(nowMs, info) {
     'plugins:options': () => [],
     'runner:models': () => [],
     'runner:commands': () => [],
-    'remote:list': () => []
+    'remote:list': () => [],
+    'schedules:list': () => schedules
   }
 }
