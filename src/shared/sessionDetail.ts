@@ -22,7 +22,7 @@ export type DetailStep = {
 
 export type DetailTurn =
   | { kind: 'user'; text: string; uuid?: string; parentUuid?: string }
-  | { kind: 'note'; text: string; tone?: 'error' | 'info' }
+  | { kind: 'note'; text: string; tone?: 'error' | 'info'; at?: string }
   | { kind: 'claude'; steps: DetailStep[]; text?: string; output?: string; parts?: DetailPart[]; meta?: { model: string; time: string; cost: string } }
 
 export type DetailPart = { kind: 'text'; text: string } | { kind: 'thinking'; text: string } | { kind: 'steps'; steps: DetailStep[] }

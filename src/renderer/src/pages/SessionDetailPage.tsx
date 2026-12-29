@@ -19,6 +19,7 @@ import type { SessionTag } from '@shared/settings'
 import { isPinnedStep, StepRow, SubagentOpen, type Step } from '@/components/StepRow'
 import { SessionIdContext, ToolImages } from '@/components/ToolImages'
 import { phaseName, summarizeWorkflow } from '@/data/workflowSummary'
+import { markResolved } from '@/data/noteState'
 import { useSlashCommands } from '@/components/SlashCommands'
 import { Banner, Toast } from '@/components/Banner'
 import { QuickReplies } from '@/components/QuickReplies'
@@ -1650,17 +1651,25 @@ function OrderedParts({ parts }: { parts: TurnPart[] }) {
 type RewindTarget = { uuid?: string; parentUuid: string; text: string }
 const RewindOpen = createContext<((t: RewindTarget) => void) | null>(null)
 
+const noteTime = (at: string) => {
+  const d = new Date(at)
+  if (!Number.isFinite(d.getTime())) return ''
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${time}`
+}
+
 function TurnView({ turn, onLoadEarlier }: { turn: Turn; onLoadEarlier?: () => void }) {
   const rewind = useContext(RewindOpen)
   if (turn.kind === 'earlier' && turn.tone)
-    return turn.tone === 'error' ? (
+    return turn.tone === 'error' && !turn.resolved ? (
       <div style={{ flexShrink: 0 }}>
         <Banner tone="error">{turn.text}</Banner>
       </div>
     ) : (
       <div className="selectable" style={{ alignSelf: 'flex-start', display: 'flex', alignItems: 'flex-start', gap: 8, padding: '8px 12px', border: '1px solid var(--line)', borderRadius: 8, fontSize: 12.5, lineHeight: 1.5, color: 'var(--tx2)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', flexShrink: 0 }}>
-        <Icon name="info" size={16} color="var(--tx3)" />
+        <Icon name={turn.resolved ? 'history' : 'info'} size={16} color="var(--tx3)" />
         <span>{turn.text}</span>
+        {turn.at && <span style={{ flexShrink: 0, color: 'var(--tx3)' }}>{noteTime(turn.at)}</span>}
       </div>
     )
   if (turn.kind === 'earlier')
@@ -3046,7 +3055,7 @@ function Detail({
           <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
             <div style={{ marginTop: 'auto', padding: '24px 32px 12px', display: 'flex', flexDirection: 'column', gap: 24 }}>
               <RewindOpen.Provider value={onSend && sessionCwd && !running ? startRewind : null}>
-                {turnKeys(shownTurns).map(([t, key]) => (
+                {turnKeys(markResolved(shownTurns, phone?.startedAt)).map(([t, key]) => (
                   <TurnView key={key} turn={t} onLoadEarlier={onLoadEarlier} />
                 ))}
               </RewindOpen.Provider>

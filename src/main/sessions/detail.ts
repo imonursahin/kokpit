@@ -570,7 +570,7 @@ export async function buildDetail(item: SessionIndexItem, nowMs = Date.now(), op
       const text = str(o['content']).trim()
       if (text) {
         closeTurn()
-        turns.push({ kind: 'note', text: clip(text, 600), tone: str(o['level']) === 'warning' || str(o['level']) === 'error' ? 'error' : 'info' })
+        turns.push({ kind: 'note', text: clip(text, 600), tone: str(o['level']) === 'warning' || str(o['level']) === 'error' ? 'error' : 'info', ...(ts ? { at: ts } : {}) })
       }
       continue
     }
@@ -588,7 +588,7 @@ export async function buildDetail(item: SessionIndexItem, nowMs = Date.now(), op
     if (type !== 'assistant') continue
     if (o['isApiErrorMessage'] === true) {
       closeTurn()
-      turns.push({ kind: 'note', text: clip(promptOf(message['content']).trim() || 'API error', 600), tone: 'error' })
+      turns.push({ kind: 'note', text: clip(promptOf(message['content']).trim() || 'API error', 600), tone: 'error', ...(ts ? { at: ts } : {}) })
       continue
     }
     const msgModel = str(message['model'])

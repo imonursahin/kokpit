@@ -381,8 +381,8 @@ test('tool steps show diffs, rejections, plans, MCP arguments, API errors and ho
   expect(steps[4]).toMatchObject({ meta: 'no matches' })
   const notes = detail.turns.filter((t) => t.kind === 'note')
   expect(notes).toEqual([
-    { kind: 'note', text: 'API Error: Overloaded', tone: 'error' },
-    { kind: 'note', text: 'UserPromptSubmit operation blocked by hook', tone: 'error' }
+    { kind: 'note', text: 'API Error: Overloaded', tone: 'error', at: '2026-01-01T10:00:06Z' },
+    { kind: 'note', text: 'UserPromptSubmit operation blocked by hook', tone: 'error', at: '2026-01-01T10:00:07Z' }
   ])
 })
 
