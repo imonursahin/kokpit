@@ -34,3 +34,12 @@ export function meetingState(events: CalendarEvent[], nowMs: number, reminderMin
   if (!m?.alert) return undefined
   return m.live ? { state: 'live', title: `In a meeting · ${m.event.title}`, minutes: 0 } : { state: 'soon', title: `${m.event.title} starts in ${m.minutes} min`, minutes: m.minutes }
 }
+
+export const BANNER_LEAD_MINUTES = 10
+
+export function bannerMeeting(events: CalendarEvent[], nowMs: number, reminderMinutes: number): { event: CalendarEvent; minutes: number; live: boolean } | undefined {
+  const soon = meetingSoon(events, nowMs, Math.max(reminderMinutes, BANNER_LEAD_MINUTES))
+  if (soon) return { ...soon, live: false }
+  const current = live(events, nowMs)
+  return current ? { event: current, minutes: Math.max(0, Math.ceil((Date.parse(current.end) - nowMs) / 60_000)), live: true } : undefined
+}

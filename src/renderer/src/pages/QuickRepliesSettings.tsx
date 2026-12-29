@@ -31,7 +31,7 @@ export function QuickRepliesSettings() {
       {items.map((r, i) => {
         const on = open === i
         return (
-          <div key={i} style={{ border: '1px solid var(--line)', borderRadius: 10, overflow: 'hidden' }}>
+          <div key={i} style={{ border: '1px solid var(--line)', borderRadius: 8, overflow: 'hidden' }}>
             <button
               onClick={() => setOpen(on ? null : i)}
               aria-expanded={on}
@@ -50,7 +50,7 @@ export function QuickRepliesSettings() {
                   </label>
                   <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--tx3)' }}>
                     Message (put in the message box when you pick it)
-                    <textarea value={r.message} maxLength={MAX_MESSAGE} rows={4} onChange={(e) => edit(i, { message: e.target.value })} placeholder="Continue with the plan." style={{ ...field, padding: '8px 10px', resize: 'vertical', font: '13px/1.5 Geist,sans-serif' }} />
+                    <textarea value={r.message} maxLength={MAX_MESSAGE} rows={4} onChange={(e) => edit(i, { message: e.target.value })} placeholder="Continue with the plan." style={{ ...field, padding: '8px 10px', resize: 'vertical', font: '13px/1.5 var(--font-ui)' }} />
                   </label>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingTop: 8 }}>

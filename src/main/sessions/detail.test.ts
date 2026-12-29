@@ -408,6 +408,63 @@ test('a background shell that writes to its own log shows that log', async () =>
   expect(await backgroundCommand(file, 'nope')).toBe('')
 })
 
+test('a pending gate decision of this session is read from the run the transcript names', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, appendFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { readGateAsk } = await import('./detail')
+  const root = mkdtempSync(join(tmpdir(), 'kokpit-gate-'))
+  const run = join(root, 'repo', '.git', 'gate', 'runs', 'a'.repeat(64))
+  mkdirSync(join(run, 'decision'), { recursive: true })
+  const file = join(root, 's.jsonl')
+  writeFileSync(file, JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: `run dir ${run}` }] } }) + '\n')
+  const item = { id: 'sess-1', file } as never
+  const now = Date.now()
+  const hold = { id: 'finding:abc', target: 'finding', text: 'Retry hides a real failure', places: ['ci.yml:12'], seat: 'core:code-review', severity: 'Medium', consequence: 'Defer → listed in the PR body', kinds: ['defer', 'dispute'] }
+  const ask = (over: object) => writeFileSync(join(run, 'decision', 'ask.json'), JSON.stringify({ session_id: 'sess-1', run_id: 'gate-1', branch: 'feature/x', deadline_ms: now + 600_000, holds: [hold, { id: '' }], ...over }))
+  ask({})
+  expect(await readGateAsk(item, now)).toEqual({
+    runId: 'gate-1',
+    branch: 'feature/x',
+    deadline: new Date(now + 600_000).toISOString(),
+    holds: [{ id: 'finding:abc', target: 'finding', text: 'Retry hides a real failure', place: 'ci.yml:12', severity: 'Medium', seat: 'core:code-review', consequence: 'Defer → listed in the PR body', kinds: ['defer', 'dispute'] }]
+  })
+  ask({ session_id: 'other' })
+  expect(await readGateAsk(item, now)).toBeNull()
+  ask({ deadline_ms: now - 1 })
+  expect(await readGateAsk(item, now)).toBeNull()
+  ask({})
+  writeFileSync(join(run, 'decision', 'result.json'), '{}')
+  expect(await readGateAsk(item, now)).toBeNull()
+  const later = join(root, 'repo', '.git', 'gate', 'runs', 'b'.repeat(64))
+  mkdirSync(join(later, 'decision'), { recursive: true })
+  writeFileSync(join(later, 'decision', 'ask.json'), JSON.stringify({ session_id: 'sess-1', run_id: 'gate-2', deadline_ms: now + 60_000, holds: [hold] }))
+  appendFileSync(file, JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: `RD=${later}` }] } }) + '\n')
+  expect((await readGateAsk(item, now))?.runId).toBe('gate-2')
+})
+
+test('a background script that writes its progress to a file shows that file', async () => {
+  const { mkdtempSync, writeFileSync, utimesSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { scriptOutputFile } = await import('./detail')
+  const { scriptOf, scriptTargets } = await import('../../shared/shellRedirect')
+  const dir = mkdtempSync(join(tmpdir(), 'kokpit-script-'))
+  const old = join(dir, 'old.txt')
+  const status = join(dir, 'status.txt')
+  writeFileSync(old, 'old')
+  writeFileSync(status, '15:03 queued')
+  utimesSync(old, new Date(1000), new Date(1000))
+  writeFileSync(join(dir, 'watch.sh'), `#!/bin/bash\necho a > ${old}\nwhile true; do\n  echo "$x" > ${status}\n  echo b >/dev/null 2>&1\n  echo c > "$OUT"\ndone\n`)
+  expect(scriptOf(`${dir}/watch.sh`)).toBe(`${dir}/watch.sh`)
+  expect(scriptOf(`cd ${dir} && bash ./watch.sh arg`)).toBe('./watch.sh')
+  expect(scriptOf('npm run dev')).toBe('')
+  expect(scriptTargets('a > /tmp/x\nb >> /tmp/x\nc > /dev/null\nd > "$F"\ne 2> err.log')).toEqual(['/tmp/x'])
+  expect(await scriptOutputFile(`${dir}/watch.sh`, '/repo')).toBe(status)
+  expect(await scriptOutputFile(`cd ${dir} && ./watch.sh`, '/repo')).toBe(status)
+  expect(await scriptOutputFile(`${dir}/missing.sh`, '/repo')).toBe('')
+})
+
 test('a background shell is not shown running once it was stopped or its Kokpit process no longer has it', async () => {
   const { mkdtempSync, writeFileSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')

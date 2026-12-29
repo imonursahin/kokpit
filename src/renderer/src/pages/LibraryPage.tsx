@@ -6,6 +6,9 @@ import { CodeEditor, type CodeLanguage } from '@/components/CodeEditor'
 import { libraryApi, type LibraryApi } from '@/data/libraryApi'
 import { groupLibrary } from '@/data/libraryList'
 import type { LibraryEntry, LibraryFormat, LibraryKind, LibraryListing } from '@shared/library'
+import { entryBody, entryHead, type AgentModel, type AgentTools } from '@shared/libraryBody'
+import { CONTEXT_TABS } from '@/data/contextTabs'
+import { STARTERS, SUBTITLE, type Starter } from '@/data/libraryStarters'
 import { MOCK_LIBRARY, libraryPath, type LibraryItem, type LibrarySection } from '@/mock/library'
 
 type View = 'edit' | 'preview'
@@ -182,28 +185,14 @@ function diffLines(a: string[], b: string[]): { marks: boolean[]; edited: number
   return { marks, edited: Math.max(removed, marks.filter(Boolean).length) }
 }
 
-function newBody(kind: LibraryKind, name: string, desc: string, args = ''): string {
+function newBody(kind: LibraryKind, name: string, desc: string, args = '', model = '', tools = ''): string {
   const words = name.replace(/\.md$/, '').replace(/-/g, ' ')
   const title = words.charAt(0).toUpperCase() + words.slice(1)
   if (kind === 'instructions') return [`# ${title}`, '', ...(desc ? [desc, ''] : []), ''].join('\n')
-  if (kind === 'commands') {
-    const names = args.match(/<[^>]+>|\S+/g) ?? []
-    const lines = names.length > 1 ? names.map((n, i) => `${n}: $${i}`) : names.length ? ['$ARGUMENTS'] : []
-    return ['---', `description: ${desc}`, ...(args ? [`argument-hint: ${args}`] : []), '---', '', ...lines, ''].join('\n')
-  }
   if (kind === 'memory') return ['---', `name: ${name}`, `description: ${desc}`, 'metadata:', '  type: project', '---', '', ''].join('\n')
   if (kind === 'hooks') return name.endsWith('.py') ? '#!/usr/bin/env python3\n' : name.endsWith('.sh') ? '#!/bin/sh\n' : ''
   if (kind === 'mcp') return '{\n  "mcpServers": {}\n}\n'
-  return [
-    '---',
-    `name: ${name}`,
-    `description: ${desc}`,
-    '---',
-    '',
-    `# ${title}`,
-    '',
-    ''
-  ].join('\n')
+  return entryBody(kind, { name: name.replace(/\.md$/, ''), desc, args, model, tools })
 }
 
 function Segmented<T extends string>({
@@ -338,6 +327,8 @@ function NewFileDialog({ skill, onCancel, onCreate }: { skill: string; onCancel:
   )
 }
 
+type CreateFields = { slug: string; desc: string; args: string; model: AgentModel | ''; tools: AgentTools }
+
 function CreateDialog({
   kind,
   noun,
@@ -349,30 +340,68 @@ function CreateDialog({
   noun: string
   exists: (name: string) => boolean
   onCancel: () => void
-  onCreate: (slug: string, desc: string, args: string) => Promise<void>
+  onCreate: (input: CreateFields) => Promise<void>
 }) {
   const [name, setName] = useState('')
   const [desc, setDesc] = useState('')
   const [args, setArgs] = useState('')
+  const [model, setModel] = useState<AgentModel | ''>('')
+  const [tools, setTools] = useState<AgentTools>('all')
+  const [picked, setPicked] = useState<string | null>(null)
   const [focus, setFocus] = useState<'name' | 'desc' | 'args' | null>('name')
   const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const boxRef = useRef<HTMLDivElement>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
   const pending = useRef(false)
   const alive = useAlive()
 
   const [phName, phDesc] = PLACEHOLDER[kind]
   const descHint = DESC_HINT[kind]
   const slug = name.replace(/^-+|-+$/g, '')
+  const tab = CONTEXT_TABS.find((t) => t.id === kind)
+  const starters = STARTERS[kind] ?? []
+  const structured = kind === 'skills' || kind === 'agents' || kind === 'commands'
+  const head = structured
+    ? entryHead(kind, { name: slug || phName, desc: desc.trim() || '…', args, model, tools })
+    : ''
+
+  const pick = (s: Starter | null) => {
+    setError(null)
+    setPicked(s?.name ?? null)
+    setName(s?.name ?? '')
+    setDesc(s?.desc ?? '')
+    setArgs(s?.args ?? '')
+    setModel(s?.model ?? '')
+    setTools(s?.tools ?? 'all')
+    nameRef.current?.focus()
+  }
 
   const submit = () => {
     if (pending.current) return
-    if (!slug) return setError('Enter a name.')
-    if (exists(slug)) return setError(`A ${noun} named ${fileName(kind, slug)} already exists.`)
+    if (!slug) {
+      setError('Enter a name.')
+      nameRef.current?.focus()
+      return
+    }
+    if (exists(slug)) {
+      setError(`A ${noun} named ${fileName(kind, slug)} already exists.`)
+      nameRef.current?.focus()
+      return
+    }
     pending.current = true
-    onCreate(slug, descHint === null ? '' : desc.trim(), kind === 'commands' ? args.trim() : '')
+    setBusy(true)
+    onCreate({
+      slug,
+      desc: descHint === null ? '' : desc.trim(),
+      args: kind === 'commands' ? args.trim() : '',
+      model: kind === 'agents' ? model : '',
+      tools: kind === 'agents' ? tools : 'all'
+    })
       .catch((err: unknown) => alive.current && setError(errorText(err)))
       .finally(() => {
         pending.current = false
+        if (alive.current) setBusy(false)
       })
   }
 
@@ -399,8 +428,26 @@ function CreateDialog({
     }
   }
 
-  const ring = (on: boolean): CSSProperties =>
-    on ? { border: '1px solid var(--tx)', boxShadow: '0 0 0 3px var(--hover)' } : { border: '1px solid var(--line)' }
+  const ring = (on: boolean, bad = false): CSSProperties =>
+    bad
+      ? { border: '1px solid var(--err)' }
+      : on
+        ? { border: '1px solid var(--tx)', boxShadow: '0 0 0 3px var(--hover)' }
+        : { border: '1px solid var(--line)' }
+
+  const chip = (on: boolean): CSSProperties => ({
+    height: 28,
+    padding: '0 11px',
+    borderRadius: 999,
+    fontSize: 12.5,
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 5,
+    border: `1px solid ${on ? 'var(--tx)' : 'var(--line)'}`,
+    color: on ? 'var(--tx)' : 'var(--tx2)',
+    fontWeight: on ? 500 : 400,
+    background: on ? 'var(--hover)' : 'none'
+  })
 
   return (
     <div
@@ -414,7 +461,7 @@ function CreateDialog({
         display: 'flex',
         alignItems: 'flex-start',
         justifyContent: 'center',
-        paddingTop: 120
+        paddingTop: 96
       }}
     >
       <div
@@ -424,7 +471,8 @@ function CreateDialog({
         aria-label={`New ${noun}`}
         onKeyDown={onKeyDown}
         style={{
-          width: 520,
+          width: 560,
+          maxHeight: 'calc(100vh - 140px)',
           background: 'var(--panel)',
           border: '1px solid var(--line)',
           borderRadius: 14,
@@ -433,17 +481,40 @@ function CreateDialog({
           flexDirection: 'column'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '18px 20px 4px' }}>
-          <span style={{ fontSize: 16, fontWeight: 600 }}>New {noun}</span>
-          <span style={{ flex: 1 }} />
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '18px 20px 16px' }}>
+          {tab && (
+            <span
+              className="tint-tile"
+              style={{ '--h': tab.hue, width: 34, height: 34, borderRadius: 9, display: 'grid', placeItems: 'center', flexShrink: 0 } as CSSProperties}
+            >
+              <Icon name={tab.icon} size={19} />
+            </span>
+          )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: 1 }}>
+            <span style={{ fontSize: 15, fontWeight: 600 }}>New {noun}</span>
+            {SUBTITLE[kind] && <span style={{ fontSize: 12.5, color: 'var(--tx3)', lineHeight: 1.45 }}>{SUBTITLE[kind]}</span>}
+          </div>
           <button onClick={onCancel} aria-label="Close" title="Close" className="menu-item" style={{ display: 'flex', padding: 4, borderRadius: 6, cursor: 'pointer' }}>
             <Icon name="close" size={18} color="var(--tx3)" />
           </button>
         </div>
-        <div style={{ padding: '0 20px 16px', fontSize: 12.5, color: 'var(--tx3)' }}>
-          You’ll write the instructions in the editor next.
-        </div>
-        <div style={{ padding: '0 20px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div style={{ padding: '0 20px 4px', display: 'flex', flexDirection: 'column', gap: 16, overflowY: 'auto' }}>
+          {starters.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <span style={{ fontSize: 12.5, fontWeight: 500 }}>Start from</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                <button onClick={() => pick(null)} style={chip(picked === null)}>
+                  <Icon name="add" size={14} />
+                  Blank
+                </button>
+                {starters.map((s) => (
+                  <button key={s.name} onClick={() => pick(s)} style={chip(picked === s.name)}>
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <Field
             label="Name"
             hint={
@@ -451,8 +522,7 @@ function CreateDialog({
                 <span style={{ color: 'var(--err)' }}>{error}</span>
               ) : (
                 <>
-                  {NAME_HINT[kind]} Saved as{' '}
-                  <span style={{ fontFamily: MONO }}>{libraryPath(kind, slug || phName)}</span>
+                  {NAME_HINT[kind]} Saved as <span style={{ fontFamily: MONO }}>{libraryPath(kind, slug || phName)}</span>
                 </>
               )
             }
@@ -465,10 +535,12 @@ function CreateDialog({
                 padding: '0 10px',
                 borderRadius: 8,
                 font: `13px/1 ${MONO}`,
-                ...ring(focus === 'name')
+                ...ring(focus === 'name', !!error)
               }}
             >
+              {kind === 'commands' && <span style={{ color: 'var(--tx3)' }}>/</span>}
               <input
+                ref={nameRef}
                 autoFocus
                 className="bare"
                 style={{ flex: 1 }}
@@ -511,40 +583,85 @@ function CreateDialog({
               />
             </Field>
           )}
+          {kind === 'agents' && (
+            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+              <Field label="Model" hint="Inherit uses the session’s model.">
+                <Segmented
+                  value={model || 'inherit'}
+                  onChange={(v) => setModel(v === 'inherit' ? '' : (v as AgentModel))}
+                  options={[
+                    { id: 'inherit', label: 'Inherit' },
+                    { id: 'sonnet', label: 'Sonnet' },
+                    { id: 'opus', label: 'Opus' },
+                    { id: 'haiku', label: 'Haiku' }
+                  ]}
+                />
+              </Field>
+              <Field label="Tools" hint={tools === 'read' ? 'Can read and search, cannot edit.' : 'Same tools as the session.'}>
+                <Segmented
+                  value={tools}
+                  onChange={setTools}
+                  options={[
+                    { id: 'all', label: 'All tools' },
+                    { id: 'read', label: 'Read-only' }
+                  ]}
+                />
+              </Field>
+            </div>
+          )}
           {kind === 'commands' && (
-            <Field label="Arguments" hint="What you type after the command, like <pr-url>, or several like <pr-url> <focus>. Leave empty if the command takes none. Wrap a value with spaces in quotes when you run it.">
+            <Field
+              label="Arguments"
+              hint={
+                <>
+                  Optional. Run it as <span style={{ fontFamily: MONO, color: 'var(--tx2)' }}>/{slug || phName}{args.trim() ? ` ${args.trim()}` : ''}</span>
+                </>
+              }
+            >
               <input
                 className="bare"
                 placeholder="<pr-url>"
                 value={args}
+                spellCheck={false}
                 onFocus={() => setFocus('args')}
                 onBlur={() => setFocus(null)}
                 onChange={(e) => setArgs(e.target.value)}
-                style={{ height: 36, padding: '0 10px', borderRadius: 8, font: "13px 'Geist Mono',monospace", color: 'var(--tx)', background: 'none', outline: 'none', ...ring(focus === 'args') }}
+                style={{ height: 36, padding: '0 10px', borderRadius: 8, font: `13px ${MONO}`, color: 'var(--tx)', background: 'none', outline: 'none', ...ring(focus === 'args') }}
               />
             </Field>
           )}
+          {structured && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={{ fontSize: 12.5, fontWeight: 500 }}>File header</span>
+              <pre
+                className="selectable"
+                style={{
+                  margin: 0,
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  background: 'var(--hover)',
+                  font: `12px/1.6 ${MONO}`,
+                  color: 'var(--tx2)',
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word'
+                }}
+              >
+                {head.trimEnd()}
+              </pre>
+            </div>
+          )}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 20, marginTop: 4 }}>
-          <span style={{ fontSize: 12, color: 'var(--tx3)' }}>Step 1 of 2</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 20 }}>
+          <span style={{ fontSize: 12, color: 'var(--tx3)' }}>You’ll write the instructions in the editor next.</span>
           <span style={{ flex: 1 }} />
           <button
             onClick={onCancel}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              height: 32,
-              padding: '0 12px',
-              borderRadius: 7,
-              fontSize: 12.5,
-              fontWeight: 500,
-              color: 'var(--tx2)'
-            }}
+            style={{ display: 'inline-flex', alignItems: 'center', height: 32, padding: '0 12px', borderRadius: 7, fontSize: 12.5, fontWeight: 500, color: 'var(--tx2)' }}
           >
             Cancel
           </button>
-          <PrimaryButton hint="↵" onClick={submit} style={{ borderRadius: 7, fontSize: 12.5 }}>
-            Create and open editor
+          <PrimaryButton onClick={submit} style={{ borderRadius: 7, fontSize: 12.5, opacity: busy ? 0.6 : 1 }}>
+            Create {noun}
           </PrimaryButton>
         </div>
       </div>
@@ -656,16 +773,16 @@ function Library({
     update((s) => ({ ...s, selected: it.id }))
     setFocusId(null)
   }
-  const create = async (slug: string, desc: string, args: string) => {
+  const create = async ({ slug, desc, args, model, tools }: CreateFields) => {
     let it: Item
     if (api) {
-      const entry = await api.create({ kind, name: slug, desc, repoRoot: home, args })
+      const entry = await api.create({ kind, name: slug, desc, repoRoot: home, args, model, tools })
       if (!alive.current) return
       it = toItem(entry)
     } else {
       const name = fileName(kind, slug)
       const path = libraryPath(kind, slug)
-      const text = newBody(kind, name, desc, args)
+      const text = newBody(kind, name, desc, args, model, tools)
       const fmt: LibraryFormat = kind === 'mcp' ? 'json' : kind === 'hooks' ? 'script' : 'md'
       it = { id: path, name, desc, repo: null, path, body: text, draft: text, saved: 'Saved just now', uses: 0, format: fmt }
     }
@@ -692,7 +809,7 @@ function Library({
     if (mcpPending.current) return
     mcpPending.current = true
     setMcpError(null)
-    create('mcp', '', '')
+    create({ slug: 'mcp', desc: '', args: '', model: '', tools: 'all' })
       .catch((err: unknown) => alive.current && setMcpError(errorText(err)))
       .finally(() => {
         mcpPending.current = false
@@ -757,8 +874,8 @@ function Library({
         background: 'var(--bg)'
       }}
     >
-      <div className="drag" style={{ padding: '22px 16px 14px 20px', display: 'flex', alignItems: 'center', gap: 10 }}>
-        <h1 style={{ margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: '-.01em' }}>{section.title}</h1>
+      <div className="drag" style={{ height: 52, flexShrink: 0, padding: '0 14px 0 20px', display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid var(--line)', marginBottom: 10 }}>
+        <h1 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{section.title}</h1>
         {load.state === 'ready' && <span style={{ fontSize: 12.5, color: 'var(--tx3)' }}>{section.items.filter((it) => !it.parent).length}</span>}
         <span style={{ flex: 1 }} />
         {uploadKind && (
@@ -813,7 +930,6 @@ function Library({
           >
             <Icon name="add" size={16} />
             New
-            <span style={{ font: `400 10.5px/1 ${MONO}`, color: 'var(--tx3)' }}>⌘N</span>
           </button>
         )}
       </div>
@@ -883,9 +999,8 @@ function Library({
             <SecondaryButton onClick={onRetry}>Retry</SecondaryButton>
           </div>
         )}
-        {mcpMissing && (
+        {mcpMissing && mcpError && (
           <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-start' }}>
-            <SecondaryButton onClick={createMcp}>Create .mcp.json</SecondaryButton>
             {mcpError && (
               <span className="selectable" style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--err)' }}>
                 {mcpError}
@@ -896,7 +1011,6 @@ function Library({
         {load.state === 'ready' && rootCount === 0 && kind !== 'mcp' && kind !== 'instructions' && (
           <div style={{ padding: '18px 12px', display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-start', fontSize: 12.5, lineHeight: 1.5, color: 'var(--tx2)' }}>
             <span>No {section.title.toLowerCase()} yet.</span>
-            {startNew && <SecondaryButton onClick={startNew}>New {section.noun}</SecondaryButton>}
           </div>
         )}
         {load.state === 'ready' && rootCount > 0 && rows.length === 0 && (
@@ -933,7 +1047,7 @@ function Library({
                   gap: 8,
                   textAlign: 'left',
                   borderLeft: '1px solid var(--line)',
-                  ...(on ? { background: 'var(--panel)', boxShadow: '0 0 0 1px var(--line)' } : {})
+                  ...(on ? { background: 'var(--sel-side)' } : {})
                 }}
               >
                 <Icon name="description" size={15} color="var(--tx3)" />
@@ -949,13 +1063,13 @@ function Library({
               onClick={() => select(it)}
               style={{
                 flexShrink: 0,
-                padding: '10px 12px',
+                padding: '9px 12px',
                 borderRadius: 8,
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 5,
+                gap: 4,
                 textAlign: 'left',
-                ...(on ? { background: 'var(--panel)', boxShadow: '0 0 0 1px var(--line)' } : {})
+                ...(on ? { background: 'var(--sel-side)' } : {})
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, width: '100%' }}>
@@ -983,7 +1097,7 @@ function Library({
                 </span>
               </div>
               {it.desc && (
-                <div style={{ fontSize: 12.5, color: 'var(--tx2)', lineHeight: 1.45, textWrap: 'pretty' }}>{it.desc}</div>
+                <div title={it.desc} style={{ fontSize: 12.5, color: 'var(--tx3)', lineHeight: 1.45, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{it.desc}</div>
               )}
             </button>
           )
@@ -1106,7 +1220,6 @@ function Library({
                 ]}
                 onChange={(v) => update((s) => ({ ...s, view: v }))}
               />
-              <span style={{ font: `400 10.5px/1 ${MONO}`, color: 'var(--tx3)' }}>⌘E</span>
             </>
           )}
           {!readOnly && (
@@ -1147,7 +1260,7 @@ function Library({
               </button>
               )}
               <PrimaryButton
-                hint="⌘S"
+               
                 onClick={save}
                 style={{
                   height: 30,

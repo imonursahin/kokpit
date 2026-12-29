@@ -31,6 +31,8 @@ export type CreateLibraryEntry = {
   desc: string
   repoRoot: string | null
   args?: string
+  model?: string
+  tools?: string
 }
 
 export type ImportFile = { fileName: string; body: string }

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { meetingSoon, menuBarMeeting } from './meetings'
+import { bannerMeeting, meetingSoon, menuBarMeeting } from './meetings'
 
 const ev = (id: string, start: string, end: string, extra: Record<string, unknown> = {}) => ({ id, title: id, start, end, allDay: false, meetUrl: '', url: '', location: '', response: 'accepted' as const, ...extra })
 
@@ -43,4 +43,24 @@ test('the sidebar calendar icon follows the same meeting as the menu bar', async
   expect(at('16:21')).toEqual({ state: 'soon', title: 'Sprint Review starts in 9 min', minutes: 9 })
   expect(at('16:35')).toEqual({ state: 'live', title: 'In a meeting · Sprint Review', minutes: 0 })
   expect(meetingState([review], Date.parse('2026-11-13T16:00:00Z'), 5)).toBeUndefined()
+})
+
+const NOW = Date.parse('2026-11-12T10:00:00Z')
+const at = (id: string, startMin: number, endMin: number, extra: Record<string, unknown> = {}) =>
+  ev(id, new Date(NOW + startMin * 60_000).toISOString(), new Date(NOW + endMin * 60_000).toISOString(), extra)
+
+test('the overview banner announces a meeting ten minutes ahead, or later when the reminder is longer', () => {
+  expect(bannerMeeting([at('a', 8, 30)], NOW, 5)).toMatchObject({ minutes: 8, live: false, event: { id: 'a' } })
+  expect(bannerMeeting([at('a', 11, 30)], NOW, 5)).toBeUndefined()
+  expect(bannerMeeting([at('a', 14, 30)], NOW, 15)?.minutes).toBe(14)
+})
+
+test('the overview banner shows the meeting in progress with the minutes left, and a close next meeting wins', () => {
+  expect(bannerMeeting([at('now', -10, 20)], NOW, 5)).toMatchObject({ live: true, minutes: 20 })
+  expect(bannerMeeting([at('now', -10, 20), at('next', 3, 30)], NOW, 5)?.event.id).toBe('next')
+})
+
+test('the overview banner skips declined and all-day events', () => {
+  expect(bannerMeeting([at('x', 3, 30, { response: 'declined' }), at('y', 3, 30, { allDay: true })], NOW, 5)).toBeUndefined()
+  expect(bannerMeeting([], NOW, 5)).toBeUndefined()
 })

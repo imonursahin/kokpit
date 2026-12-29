@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import { SEARCH_CORPUS, SEARCH_INITIAL_QUERY, SEARCH_TYPES } from '@/mock/search'
 import type { SearchResult, SearchResultType } from '@/mock/search'
 import { Icon } from './primitives'
@@ -7,14 +7,6 @@ import { Icon } from './primitives'
 type Tab = 'all' | SearchResultType
 
 const PER_GROUP_IN_ALL = 3
-
-const kbd: CSSProperties = {
-  font: "500 10.5px/1 'Geist Mono',monospace",
-  border: '1px solid var(--line)',
-  borderBottomWidth: 2,
-  borderRadius: 4,
-  padding: '2px 5px'
-}
 
 function snippet(text: string, q: string): ReactNode[] {
   if (!q) return [text]
@@ -41,15 +33,6 @@ function snippet(text: string, q: string): ReactNode[] {
   }
   if (from < shown.length) parts.push(shown.slice(from))
   return parts
-}
-
-function KeyLegend({ k, label }: { k: string; label: string }) {
-  return (
-    <span style={{ display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
-      <span style={{ ...kbd, color: 'var(--tx2)', padding: '2px 4px' }}>{k}</span>
-      {label}
-    </span>
-  )
 }
 
 export function SearchPalette({
@@ -248,10 +231,6 @@ export function SearchPalette({
               </button>
             )
           })}
-          <span style={{ flex: 1 }} />
-          <span style={{ fontSize: 11.5, color: 'var(--tx3)', display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
-            <span style={kbd}>tab</span>switch type
-          </span>
         </div>
 
         <div
@@ -322,7 +301,6 @@ export function SearchPalette({
                       </div>
                     </div>
                     <span style={{ fontSize: 12, color: 'var(--tx3)', whiteSpace: 'nowrap', marginTop: 1 }}>{r.when}</span>
-                    {selected && <span style={{ ...kbd, color: 'var(--tx2)', background: 'var(--panel)' }}>↵</span>}
                   </div>
                 )
               })}
@@ -344,10 +322,6 @@ export function SearchPalette({
             background: 'var(--bg)'
           }}
         >
-          <KeyLegend k="↑↓" label="Navigate" />
-          <KeyLegend k="↵" label="Open at match" />
-          <KeyLegend k="⌘↵" label="Open in split" />
-          <span style={{ flex: 1 }} />
           <span>Searching sessions, skills, agents and rules</span>
         </div>
       </div>

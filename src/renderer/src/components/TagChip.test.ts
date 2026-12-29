@@ -19,3 +19,14 @@ test('picking from a tag swaps it in place, picking the same tag removes it, and
   expect(nextTags(['a', 'b'], 'a', 'c')).toEqual(['c', 'b'])
   expect(nextTags(['a', 'b'], 'b', 'b')).toEqual(['a'])
 })
+
+test('a session row shows its first tag and folds the others into a count', async () => {
+  const { TagList, splitTags } = await import('./TagChip')
+  expect(splitTags(['a', 'b', 'c'], 1)).toEqual({ shown: ['a'], rest: ['b', 'c'] })
+  expect(splitTags(['a'], 1)).toEqual({ shown: ['a'], rest: [] })
+  const html = renderToStaticMarkup(createElement(TagList, { tags: [{ name: 'Bug', color: 'red' }, { name: 'Infra', color: 'blue' }, { name: 'Later', color: 'gray' }] }))
+  expect(html).toContain('Bug')
+  expect(html).not.toContain('>Infra<')
+  expect(html).toContain('title="Infra, Later"')
+  expect(html).toContain('+2')
+})

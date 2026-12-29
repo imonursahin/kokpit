@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { PageHeader } from '@/components/PageHeader'
+import { Segmented, Tabs } from '@/components/Tabs'
 import type { DesktopServer, McpAddInput, McpServerInfo, McpStatus } from '@shared/mcp'
 import { Icon, PrimaryButton } from '@/components/primitives'
 import { TerminalModal } from '@/components/TerminalModal'
@@ -249,18 +251,15 @@ function AddDialog({ onCancel, onAdd }: { onCancel: () => void; onAdd: (input: M
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <span style={{ fontSize: 15, fontWeight: 600 }}>Add MCP server</span>
           <span style={{ flex: 1 }} />
-          <span role="tablist" style={{ display: 'inline-flex', gap: 2, padding: 2, background: 'var(--hover)', borderRadius: 8, fontSize: 12.5 }}>
-            {(
-              [
-                ['form', 'Form'],
-                ['json', 'Paste JSON']
-              ] as const
-            ).map(([id, label]) => (
-              <button key={id} role="tab" aria-selected={mode === id} onClick={() => setMode(id)} style={{ height: 24, padding: '0 10px', borderRadius: 6, ...(mode === id ? { background: 'var(--panel)', boxShadow: '0 0 0 1px var(--line)', fontWeight: 500 } : { color: 'var(--tx2)' }) }}>
-                {label}
-              </button>
-            ))}
-          </span>
+          <Segmented
+            label="Input"
+            value={mode}
+            onChange={setMode}
+            items={[
+              { id: 'form', label: 'Form' },
+              { id: 'json', label: 'Paste JSON' }
+            ]}
+          />
         </div>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, fontWeight: 500 }}>
           Name
@@ -324,7 +323,7 @@ function AddDialog({ onCancel, onAdd }: { onCancel: () => void; onAdd: (input: M
           <button onClick={onCancel} style={{ height: 32, padding: '0 12px', borderRadius: 7, fontSize: 12.5, fontWeight: 500, color: 'var(--tx2)' }}>
             Cancel
           </button>
-          <PrimaryButton hint="⌘↵" onClick={submit} style={{ borderRadius: 7, fontSize: 12.5 }}>
+          <PrimaryButton onClick={submit} style={{ borderRadius: 7, fontSize: 12.5 }}>
             {busy ? 'Adding…' : 'Add server'}
           </PrimaryButton>
         </div>
@@ -339,7 +338,7 @@ function ServerCard({ s, busy, onOpen }: { s: McpServerInfo; busy: boolean; onOp
     <button
       onClick={onOpen}
       className="menu-item"
-      style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 14px 12px 18px', border: '1px solid var(--line)', borderRadius: 12, textAlign: 'left', background: 'var(--panel)', overflow: 'hidden', opacity: busy ? 0.6 : 1, cursor: 'pointer' }}
+      style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 14px 12px 18px', border: '1px solid var(--line)', borderRadius: 8, textAlign: 'left', background: 'var(--panel)', overflow: 'hidden', opacity: busy ? 0.6 : 1, cursor: 'pointer' }}
     >
       <span aria-hidden style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 4, background: st.color }} />
       <span style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
@@ -490,9 +489,23 @@ export function McpPage({ fileEditor }: { fileEditor: ReactNode }) {
 
   return (
     <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--panel)' }}>
-      <div className="drag" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '22px 28px 4px' }}>
-        <h1 style={{ margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: '-.01em' }}>MCP servers</h1>
-        <span style={{ flex: 1 }} />
+      <PageHeader
+        title="MCP servers"
+        meta={`The servers every Kokpit session connects to${servers ? ` · ${connected} of ${servers.length} connected` : ''}`}
+        tabs={
+          <Tabs
+            label="MCP view"
+            value={tab}
+            onChange={setTab}
+            items={(
+              [
+                ['servers', 'Connected servers'],
+                ['file', 'Kokpit .mcp.json']
+              ] as const
+            ).map(([id, label]) => ({ id, label }))}
+          />
+        }
+      >
         {tab === 'servers' && (
           <>
             <button
@@ -516,34 +529,10 @@ export function McpPage({ fileEditor }: { fileEditor: ReactNode }) {
             </PrimaryButton>
           </>
         )}
-      </div>
-      <div style={{ padding: '0 28px 12px', fontSize: 12.5, color: 'var(--tx3)' }}>
-        The servers every Kokpit session connects to{servers ? ` · ${connected} of ${servers.length} connected` : ''}
-      </div>
-      <div style={{ display: 'flex', gap: 2, padding: 2, margin: '0 28px 12px', alignSelf: 'flex-start', background: 'var(--hover)', borderRadius: 8, fontSize: 12.5, color: 'var(--tx2)' }}>
-        {(
-          [
-            ['servers', 'Connected servers'],
-            ['file', 'Kokpit .mcp.json']
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            onClick={() => setTab(id)}
-            style={{
-              height: 26,
-              padding: '0 10px',
-              borderRadius: 6,
-              ...(tab === id ? { background: 'var(--panel)', boxShadow: '0 0 0 1px var(--line)', fontWeight: 500, color: 'var(--tx)' } : {})
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      </PageHeader>
 
       {tab === 'file' ? (
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', borderTop: '1px solid var(--line)' }}>{fileEditor}</div>
+        <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>{fileEditor}</div>
       ) : (
         <div style={{ flex: 1, minHeight: 0, overflow: 'auto', borderTop: '1px solid var(--line)' }}>
           <div style={{ height: 2, background: loading ? 'var(--run-bg)' : 'transparent', position: 'relative', overflow: 'hidden' }}>

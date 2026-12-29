@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { Segmented } from '@/components/Tabs'
 import type { ImageInput } from '@shared/runner'
 import type { SessionIndexItem } from '@shared/sessionIndex'
 import { relativeTime } from '@shared/time'
@@ -9,13 +10,23 @@ import { findSessions, readPinned, recentRepos, type QuickRepo } from '@/data/qu
 type Target = { kind: 'new'; cwd: string } | { kind: 'session'; id: string }
 
 const MONO = "'Geist Mono',monospace"
-const CHIP: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 6px 0 9px', borderRadius: 7, background: 'var(--hover)', fontSize: 12, color: 'var(--tx2)', maxWidth: 300, minWidth: 0 }
+const THUMB: CSSProperties = { position: 'relative', width: 112, height: 72, borderRadius: 9, overflow: 'hidden', flexShrink: 0, border: '1px solid var(--line)', background: 'var(--hover)', padding: 0, cursor: 'zoom-in' }
+const MAX_IMAGES = 10
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button aria-label={label} onClick={onClick} className="menu-item" style={{ display: 'flex', borderRadius: 5, padding: 2, flexShrink: 0 }}>
-      <Icon name="close" size={14} color="var(--tx3)" />
+    <button
+      aria-label={label}
+      title="Remove"
+      onClick={(e) => {
+        e.stopPropagation()
+        onClick()
+      }}
+      className="row-actions"
+      style={{ position: 'absolute', top: 4, right: 4, width: 20, height: 20, borderRadius: 10, display: 'grid', placeItems: 'center', background: 'rgba(0,0,0,.62)', cursor: 'pointer' }}
+    >
+      <Icon name="close" size={13} color="#fff" />
     </button>
   )
 }
@@ -36,6 +47,7 @@ export function QuickPrompt() {
   const [busy, setBusy] = useState(false)
   const [shooting, setShooting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [zoom, setZoom] = useState<number | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
   useEffect(() => {
@@ -61,6 +73,7 @@ export function QuickPrompt() {
     return api.quick.onOpen(({ image }) => {
       setText('')
       setImages([image])
+      setZoom(null)
       setError(null)
       setPicker(null)
       setQuery('')
@@ -91,7 +104,7 @@ export function QuickPrompt() {
   const close = () => void api?.quick.hide()
 
   const shoot = async () => {
-    if (!api || shooting || images.length >= 10) return
+    if (!api || shooting || images.length >= MAX_IMAGES) return
     setShooting(true)
     setError(null)
     try {
@@ -133,6 +146,7 @@ export function QuickPrompt() {
       }
       setText('')
       setImages([])
+      setZoom(null)
       if (open) await api.quick.openSession(id)
       else close()
     } catch (err) {
@@ -155,20 +169,23 @@ export function QuickPrompt() {
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault()
-          if (picker) setPicker(null)
+          if (zoom !== null) setZoom(null)
+          else if (picker) setPicker(null)
           else close()
         }
       }}
       style={{ display: 'flex', flexDirection: 'column', background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 14, overflow: 'hidden' }}
     >
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '14px 16px 10px' }}>
-        <Icon name="bolt" size={20} color="var(--tx3)" style={{ marginTop: 2 }} />
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '14px 16px 12px' }}>
+        <span className="tint-tile" style={{ '--h': 75, width: 28, height: 28, borderRadius: 8, display: 'grid', placeItems: 'center', flexShrink: 0 } as CSSProperties}>
+          <Icon name="bolt" size={17} />
+        </span>
         <textarea
           ref={inputRef}
           value={text}
           autoFocus
           rows={1}
-          placeholder="Ask Claude…"
+          placeholder={images.length ? 'Ask Claude about this screenshot…' : 'Ask Claude…'}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -176,25 +193,67 @@ export function QuickPrompt() {
               void send(e.metaKey)
             }
           }}
-          style={{ flex: 1, resize: 'none', border: 0, outline: 0, background: 'transparent', color: 'var(--tx)', font: '15px/1.5 Geist, sans-serif', padding: 0 }}
+          style={{ flex: 1, resize: 'none', border: 0, outline: 0, background: 'transparent', color: 'var(--tx)', font: '15px/1.5 var(--font-ui)', padding: '3px 0 0' }}
         />
       </div>
 
       {images.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '0 16px 10px 46px' }}>
-          {images.map((img, i) => (
-            <span key={i} style={{ ...CHIP, padding: '0 4px 0 3px' }}>
-              <img alt={`Screenshot ${i + 1}`} src={`data:${img.mediaType};base64,${img.data}`} style={{ height: 22, maxWidth: 60, borderRadius: 4, objectFit: 'cover' }} />
-              <RemoveButton label={`Remove screenshot ${i + 1}`} onClick={() => setImages((list) => list.filter((_, j) => j !== i))} />
-            </span>
-          ))}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '0 16px 12px 56px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {images.map((img, i) => (
+              <button
+                key={i}
+                className="hover-row"
+                aria-label={`Screenshot ${i + 1}`}
+                aria-pressed={zoom === i}
+                title={zoom === i ? 'Hide preview' : 'Show larger'}
+                onClick={() => setZoom((z) => (z === i ? null : i))}
+                style={{ ...THUMB, ...(zoom === i ? { borderColor: 'var(--tx)', boxShadow: '0 0 0 2px var(--hover)' } : {}) }}
+              >
+                <img alt="" src={`data:${img.mediaType};base64,${img.data}`} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                <RemoveButton
+                  label={`Remove screenshot ${i + 1}`}
+                  onClick={() => {
+                    setImages((list) => list.filter((_, j) => j !== i))
+                    setZoom((z) => (z === null || z < i ? z : z === i ? null : z - 1))
+                  }}
+                />
+              </button>
+            ))}
+            {images.length < MAX_IMAGES && (
+              <button
+                onClick={() => void shoot()}
+                disabled={shooting}
+                aria-label="Add another screenshot"
+                title="Add another screenshot"
+                className="menu-item"
+                style={{ ...THUMB, cursor: 'pointer', background: 'none', border: '1px dashed var(--line)', display: 'grid', placeItems: 'center', color: 'var(--tx3)' }}
+              >
+                {shooting ? <Spinner size={14} /> : <Icon name="add_photo_alternate" size={20} color="var(--tx3)" />}
+              </button>
+            )}
+          </div>
+          {zoom !== null && images[zoom] && (
+            <img
+              alt={`Screenshot ${zoom + 1}, larger`}
+              src={`data:${images[zoom].mediaType};base64,${images[zoom].data}`}
+              onClick={() => setZoom(null)}
+              style={{ maxWidth: '100%', maxHeight: 260, alignSelf: 'flex-start', borderRadius: 9, border: '1px solid var(--line)', objectFit: 'contain', cursor: 'zoom-out', background: 'var(--hover)' }}
+            />
+          )}
         </div>
       )}
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px 8px 12px', borderTop: '1px solid var(--line-soft)' }}>
-        <button onClick={() => void shoot()} disabled={shooting} className="menu-item" style={{ display: 'flex', alignItems: 'center', gap: 6, height: 28, padding: '0 8px', borderRadius: 7, fontSize: 12.5, color: 'var(--tx2)' }}>
+        <button
+          onClick={() => void shoot()}
+          disabled={shooting || images.length >= MAX_IMAGES}
+          className="menu-item"
+          title={images.length >= MAX_IMAGES ? `Up to ${MAX_IMAGES} screenshots` : 'Select an area of the screen'}
+          style={{ display: 'flex', alignItems: 'center', gap: 6, height: 28, padding: '0 8px', borderRadius: 7, fontSize: 12.5, color: 'var(--tx2)', opacity: images.length >= MAX_IMAGES ? 0.5 : 1 }}
+        >
           {shooting ? <Spinner size={13} /> : <Icon name="screenshot_region" size={16} color="var(--tx3)" />}
-          Screenshot
+          {images.length ? `Screenshot · ${images.length}` : 'Screenshot'}
         </button>
         <span style={{ flex: 1 }} />
         <button
@@ -218,22 +277,25 @@ export function QuickPrompt() {
         </button>
       </div>
 
-      {error && <div style={{ padding: '0 16px 10px', fontSize: 12, color: 'var(--err)' }}>{error}</div>}
+      {error && (
+        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 16px 10px', fontSize: 12, color: 'var(--err)' }}>
+          <Icon name="error" size={14} color="var(--err)" />
+          {error}
+        </div>
+      )}
 
       {picker && (
         <div style={{ borderTop: '1px solid var(--line-soft)', padding: '8px 8px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div role="tablist" style={{ display: 'inline-flex', alignSelf: 'flex-start', gap: 2, padding: 2, background: 'var(--hover)', borderRadius: 8, fontSize: 12.5 }}>
-            {(['new', 'session'] as const).map((k) => (
-              <button
-                key={k}
-                role="tab"
-                aria-selected={picker === k}
-                onClick={() => setPicker(k)}
-                style={{ height: 24, padding: '0 10px', borderRadius: 6, color: picker === k ? 'var(--tx)' : 'var(--tx2)', ...(picker === k ? { background: 'var(--panel)', boxShadow: '0 0 0 1px var(--line)', fontWeight: 500 } : {}) }}
-              >
-                {k === 'new' ? 'New session' : 'Existing session'}
-              </button>
-            ))}
+          <div style={{ display: 'flex' }}>
+            <Segmented
+              label="Target"
+              value={picker}
+              onChange={setPicker}
+              items={[
+                { id: 'new', label: 'New session' },
+                { id: 'session', label: 'Existing session' }
+              ]}
+            />
           </div>
           {picker === 'new' ? (
             <div role="listbox" aria-label="Repository" style={{ display: 'flex', flexDirection: 'column', maxHeight: 220, overflow: 'auto' }}>

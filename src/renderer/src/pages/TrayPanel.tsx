@@ -7,6 +7,7 @@ import { relativeTime } from '@shared/time'
 import { Icon, Spinner } from '@/components/primitives'
 import { Status } from '@/components/Status'
 import { applyTheme } from '@/data/theme'
+import { plainSummary, shortActivity } from '@/data/plainSummary'
 
 const HOUR = 3_600_000
 const darkQuery = () => window.matchMedia('(prefers-color-scheme: dark)')
@@ -108,7 +109,7 @@ function SessionRow({ s, g, onOpen }: { s: TraySession; g: Glass; onOpen: () => 
       </span>
       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
         <span style={{ fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.title}</span>
-        {s.sub && <span style={{ fontSize: 11.5, color: g.faint, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.sub}</span>}
+        {s.sub && <span style={{ fontSize: 11.5, color: g.faint, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.status === 'running' ? shortActivity(s.sub) : plainSummary(s.sub)}</span>}
       </span>
       <Icon name="chevron_right" size={16} color={hover ? g.muted : 'transparent'} />
     </button>

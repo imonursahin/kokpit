@@ -9,7 +9,8 @@ import type { RemoteSession } from '../shared/remote'
 import type { MobileStatus } from '../shared/mobile'
 import type { AvailablePlugin, MarketplaceInfo, PluginAction, PluginOption, PluginInfo, PluginScope, PluginUpdates } from '../shared/plugins'
 import type { DesktopServer, McpAddInput, McpServerInfo } from '../shared/mcp'
-import type { DetailFile, SessionDetailData, SubagentDetail, WorkflowRun } from '../shared/sessionDetail'
+import type { ScheduleInput, ScheduleView } from '../shared/schedules'
+import type { DetailFile, GateAsk, SessionDetailData, SubagentDetail, WorkflowRun } from '../shared/sessionDetail'
 import type { SessionIndexItem } from '../shared/sessionIndex'
 import type { QuickStatus } from '../shared/shortcut'
 
@@ -91,6 +92,7 @@ const api = {
   subagentDetail: (id: string, agentId: string): Promise<SubagentDetail> => ipcRenderer.invoke('sessions:subagent', id, agentId),
   workflowRun: (id: string, runId: string): Promise<WorkflowRun> => ipcRenderer.invoke('sessions:workflow', id, runId),
   toolImage: (id: string, toolUseId: string, index: number): Promise<{ mediaType: string; data: string } | null> => ipcRenderer.invoke('sessions:toolImage', id, toolUseId, index),
+  gateAsk: (id: string): Promise<GateAsk | null> => ipcRenderer.invoke('sessions:gateAsk', id),
   taskOutput: (id: string, taskId: string): Promise<{ text: string; truncated: boolean; missing: boolean; source?: string }> => ipcRenderer.invoke('sessions:taskOutput', id, taskId),
   renameSession: (sessionId: string, title: string): Promise<void> => ipcRenderer.invoke('sessions:rename', sessionId, title),
   deleteSession: (sessionId: string): Promise<void> => ipcRenderer.invoke('sessions:delete', sessionId),
@@ -142,7 +144,6 @@ const api = {
     removeMarketplace: (name: string): Promise<string> => ipcRenderer.invoke('plugins:marketplaceRemove', name),
     updateMarketplace: (name?: string): Promise<string> => ipcRenderer.invoke('plugins:marketplaceUpdate', name)
   },
-  revertFile: (sessionId: string, path: string): Promise<'restored' | 'trashed'> => ipcRenderer.invoke('changes:revert', sessionId, path),
   workingTreeDiff: (cwd: string): Promise<DetailFile[]> => ipcRenderer.invoke('changes:diff', cwd),
   fullFileDiff: (root: string, path: string, source: 'git' | 'worktree'): Promise<{ lines: DetailFile['lines']; truncated: boolean }> => ipcRenderer.invoke('changes:fullFile', root, path, source),
   openInEditor: (root: string, path: string, line: number): Promise<void> => ipcRenderer.invoke('changes:openInEditor', root, path, line),
@@ -199,6 +200,18 @@ const api = {
     createFile: (skill: string, rel: string): Promise<LibraryEntry> => ipcRenderer.invoke('library:createFile', skill, rel),
     remove: (absPath: string): Promise<void> => ipcRenderer.invoke('library:delete', absPath),
     import: (kind: 'skills' | 'agents' | 'commands', files: ImportFile[]): Promise<ImportResult> => ipcRenderer.invoke('library:import', kind, files)
+  },
+  schedules: {
+    list: (): Promise<ScheduleView[]> => ipcRenderer.invoke('schedules:list'),
+    save: (input: ScheduleInput): Promise<ScheduleView[]> => ipcRenderer.invoke('schedules:save', input),
+    setEnabled: (id: string, enabled: boolean): Promise<ScheduleView[]> => ipcRenderer.invoke('schedules:enable', id, enabled),
+    remove: (id: string): Promise<ScheduleView[]> => ipcRenderer.invoke('schedules:delete', id),
+    runNow: (id: string): Promise<ScheduleView[]> => ipcRenderer.invoke('schedules:runNow', id),
+    onChanged: (cb: () => void): (() => void) => {
+      const handler = () => cb()
+      ipcRenderer.on('schedules:changed', handler)
+      return () => ipcRenderer.removeListener('schedules:changed', handler)
+    }
   },
   onSessionsChanged: (cb: (items: SessionIndexItem[]) => void): (() => void) => {
     const handler = (_e: IpcRendererEvent, items: SessionIndexItem[]) => cb(items)

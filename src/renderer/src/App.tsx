@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Page } from '@shared/types'
 import type { LibraryKind } from '@shared/library'
 import type { SessionDetailData } from '@shared/sessionDetail'
@@ -11,6 +11,7 @@ import { RealSessionDetailPage, SessionDetailPage } from '@/pages/SessionDetailP
 import { useSessionDetail } from '@/data/useSessionDetail'
 import { LibraryPage } from '@/pages/LibraryPage'
 import { PullRequestsPage } from '@/pages/PullRequestsPage'
+import { SchedulesPage } from './pages/SchedulesPage'
 import { CalendarPage } from '@/pages/CalendarPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { McpPage } from '@/pages/McpPage'
@@ -31,6 +32,8 @@ import { WORK_KEY, isWorkPage } from '@/data/workTabs'
 import { CONTEXT_KEY, isContextPage } from '@/data/contextTabs'
 import type { SearchResult } from '@/mock/search'
 import { loadReplies } from '@/data/quickReplies'
+import { seenUpdates } from '@/data/sessionSort'
+import { RECENT_OPENED_KEY, parseRecentOpened, previousOpened, pushRecentOpened } from '@/data/recentOpened'
 
 const PAGE_KEYS: Record<string, Page> = {
   '1': 'sessions',
@@ -197,18 +200,49 @@ export function App() {
       })
   }, [sessions, archived, pinned, items, seen, settings])
 
+  const [scheduledIds, setScheduledIds] = useState<Set<string>>(() => new Set())
+  useEffect(() => {
+    const api = window.kokpit?.schedules
+    if (!api) return
+    let alive = true
+    const load = () =>
+      void api
+        .list()
+        .then((l) => alive && setScheduledIds(new Set(l.flatMap((s) => s.runs.flatMap((r) => (r.sessionId ? [r.sessionId] : []))))))
+        .catch(() => undefined)
+    load()
+    const off = api.onChanged(load)
+    return () => {
+      alive = false
+      off()
+    }
+  }, [])
+  const listed = useMemo(() => visible.filter((s) => !scheduledIds.has(s.id) || s.status === 'waiting'), [visible, scheduledIds])
+  const scheduleUnread = useMemo(() => new Set(visible.filter((s) => s.unread && scheduledIds.has(s.id)).map((s) => s.id)), [visible, scheduledIds])
+
   const counts = useMemo(
     () => ({
       ...config,
       waiting: visible.filter((s) => s.status === 'waiting').length,
       prs: config.prs ?? 0,
-      prReviews: config.prReviews
+      prReviews: config.prReviews,
+      scheduleUnread: scheduleUnread.size
     }),
-    [visible, config, items]
+    [visible, config, items, scheduleUnread]
   )
 
   const unreadKey = useMemo(() => JSON.stringify(visible.filter((s) => s.unread).map((s) => ({ id: s.id, title: s.title }))), [visible])
   useEffect(() => window.kokpit?.setUnread(JSON.parse(unreadKey) as { id: string; title: string }[]), [unreadKey])
+
+  const [recentOpened, setRecentOpened] = useState<string[]>(() => parseRecentOpened(localStorage.getItem(RECENT_OPENED_KEY)))
+  useEffect(() => {
+    if (page !== 'session' || !effectiveId) return
+    setRecentOpened((cur) => {
+      const next = pushRecentOpened(cur, effectiveId)
+      if (next !== cur) localStorage.setItem(RECENT_OPENED_KEY, JSON.stringify(next))
+      return next
+    })
+  }, [page, effectiveId])
 
   const open = useCallback(
     (id: string) => {
@@ -218,6 +252,22 @@ export function App() {
     },
     [runner.release]
   )
+  const switchBack = useRef<() => void>(() => undefined)
+  switchBack.current = () => {
+    const target = previousOpened(recentOpened, page === 'session' ? effectiveId : null, new Set(visible.map((s) => s.id)))
+    if (target) open(target)
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'Tab' && !e.defaultPrevented) {
+        e.preventDefault()
+        setSearchOpen(false)
+        switchBack.current()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const allow = useCallback(
     (id: string, askId?: string) => {
       const pending = runner.live.get(id)?.pending ?? []
@@ -292,7 +342,7 @@ export function App() {
     case 'overview':
       main = (
         <OverviewPage
-          sessions={visible}
+          sessions={listed}
           items={items}
           pinOrder={pinOrder}
           onOpen={open}
@@ -302,13 +352,15 @@ export function App() {
           onPin={togglePin}
           onArchive={archive}
           onDelete={(id) => window.kokpit?.deleteSession(id) ?? Promise.reject(new Error('Not available'))}
+          meeting={config.upcoming}
         />
       )
       break
     case 'sessions':
       main = (
         <SessionsPage
-          sessions={visible}
+          sessions={listed}
+          focusId={recentOpened[0]}
           state={state}
           errorDetail={error}
           footer={footer}
@@ -353,6 +405,9 @@ export function App() {
     case 'calendar':
       main = <CalendarPage onConnect={() => openSettingsSection('connections', setPage)} />
       break
+    case 'schedules':
+      main = <SchedulesPage onOpenSession={open} unread={scheduleUnread} />
+      break
     case 'instructions':
     case 'skills':
     case 'agents':
@@ -372,10 +427,11 @@ export function App() {
       )
       break
     case 'session': {
+      const backPage = openId && scheduledIds.has(openId) ? 'schedules' : 'sessions'
       const s = visible.find((x) => x.id === openId)
       const mode = s?.status === 'waiting' ? 'approval' : /^(plan|research)\b/i.test(s?.title ?? '') ? 'plan' : 'code'
       if (!window.kokpit) {
-        main = <SessionDetailPage key={`${openId}-${mode}`} mode={mode} onBack={() => setPage('sessions')} />
+        main = <SessionDetailPage key={`${openId}-${mode}`} mode={mode} onBack={() => setPage(backPage)} />
       } else if ((detail.data || live) && effectiveId) {
         const id = effectiveId
         const data: SessionDetailData = detail.data ?? {
@@ -403,7 +459,7 @@ export function App() {
             key={data.id}
             data={data}
             live={live}
-            onBack={() => setPage('sessions')}
+            onBack={() => setPage(backPage)}
             onSend={async (text, opts) => {
               if (opts?.rewindAt) {
                 const tempId = await runner.start({
@@ -419,18 +475,21 @@ export function App() {
                 open(tempId)
                 return
               }
-              const resume = () =>
-                runner.start({
+              const neverStarted = id.startsWith('pending-')
+              const resume = async () => {
+                const tempId = await runner.start({
                   cwd: openItem?.cwd ?? live?.cwd ?? '',
                   prompt: text,
                   images: opts?.images,
-                  resumeId: id,
+                  resumeId: neverStarted ? undefined : id,
                   model: opts?.model ?? settings?.defaultModel,
                   effort: (EFFORT_CHOICES as string[]).includes(opts?.effort ?? '')
                     ? (opts?.effort as KokpitSettings['defaultEffort'])
                     : settings?.defaultEffort,
                   mode: opts?.mode ?? settings?.defaultMode
                 })
+                if (neverStarted) open(tempId)
+              }
               if (!runner.live.has(id) && !live) {
                 await resume()
                 return
@@ -498,13 +557,12 @@ export function App() {
                 ? async () => {
                     await window.kokpit?.deleteSession(id)
                     setOpenId(null)
-                    setPage('sessions')
+                    setPage(backPage)
                   }
                 : undefined
             }
             onStop={() => runner.interrupt(id)}
-            onRespond={(requestId, decision, answers, note) => void runner.respond(id, requestId, decision, note, answers)}
-            onRevert={(path) => window.kokpit?.revertFile(id, path) ?? Promise.reject(new Error('Not available'))}
+            onRespond={(requestId, decision, answers, note) => runner.respond(id, requestId, decision, note, answers)}
           />
         )
       } else {
@@ -534,15 +592,21 @@ export function App() {
   return (
     <div style={{ display: 'flex', height: '100%', background: 'var(--panel)', color: 'var(--tx)', fontSize: 13, position: 'relative' }}>
       <Sidebar
-        active={page}
+        active={page === 'session' && openId && scheduledIds.has(openId) ? 'schedules' : page}
         counts={counts}
-        sessions={visible}
+        sessions={listed}
         onSelect={selectPage}
         onSearch={() => setSearchOpen(true)}
         onNew={() => setNewSession({})}
         onOpenSession={open}
         openSessionIds={[openId, effectiveId].filter((x): x is string => !!x)}
         onAllow={allow}
+        actions={{
+          onPin: togglePin,
+          onArchive: archive,
+          onMarkRead: (ids) => markSeen(seenUpdates(ids, items, new Date().toISOString())),
+          onRename: (id, title) => window.kokpit?.renameSession(id, title) ?? Promise.resolve()
+        }}
         theme={theme}
         onToggleTheme={toggleTheme}
       />

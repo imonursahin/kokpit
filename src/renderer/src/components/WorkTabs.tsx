@@ -9,8 +9,7 @@ export function WorkTabs({ active, counts, onSelect }: { active: Page; counts: S
     ...t,
     count: t.id === 'jira' ? counts.jira : t.id === 'prs' ? counts.prs : counts.meetings ?? 0,
     badge: t.id === 'prs' ? counts.prReviews : undefined,
-    pill: t.id === 'calendar' ? meetingPill(counts.meeting) : null,
-    ...(t.id === 'jira' ? { icon: 'task_alt', accent: 'var(--run)', accentBg: 'var(--run-bg)' } : {})
+    pill: t.id === 'calendar' ? meetingPill(counts.meeting) : null
   }))
-  return <PageTabs title="Workstation" icon="work" active={active} onSelect={onSelect} tabs={tabs} />
+  return <PageTabs title="Workstation" active={active} onSelect={onSelect} tabs={tabs} />
 }

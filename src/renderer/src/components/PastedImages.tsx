@@ -65,7 +65,7 @@ export function usePastedImages(key?: string) {
     const files = [...e.clipboardData.files].filter((f) => (IMAGE_TYPES as readonly string[]).includes(f.type))
     if (!files.length) return
     e.preventDefault()
-    add(files)
+    void addPicked(files)
   }
 
   /** Images picked from the device (the phone's photo library or camera), made smaller first. */

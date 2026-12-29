@@ -486,7 +486,7 @@ function SessionScreen({
           // The page offers Remote Control whenever window.kokpit exists; it means nothing on the phone itself.
           onPhone={undefined}
           onStop={() => runner.interrupt(id)}
-          onRespond={(requestId, decision, answers, note) => void runner.respond(id, requestId, decision, note, answers)}
+          onRespond={(requestId, decision, answers, note) => runner.respond(id, requestId, decision, note, answers)}
         />
         {/* Over the session page rather than instead of it, so the draft and scroll position stay. */}
         {changes && <ChangesScreen files={detail.data?.files ?? []} onClose={() => setChanges(false)} />}

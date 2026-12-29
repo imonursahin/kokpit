@@ -1,16 +1,22 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { PageHeader } from '@/components/PageHeader'
+import { MeetingBanner, type UpcomingMeeting } from '@/components/MeetingBanner'
 import type { Page, SessionSummary } from '@shared/types'
 import type { SessionIndexItem } from '@shared/sessionIndex'
 import type { DoctorCheck, PlanUsage, PlanWindow } from '@shared/settings'
 import { Icon, PrimaryButton } from '@/components/primitives'
 import { SESSION_COLS_COMPACT_NO_COST, SessionRow } from '@/components/SessionRow'
+import { overviewRecent } from '@/data/overviewList'
+import { Tabs } from '@/components/Tabs'
 import { DoctorButton } from '@/components/DoctorButton'
 import { canDelete, deleteMany } from '@/data/bulkDelete'
 import { DeleteDialog, type DeleteDialogState } from './SessionsPage'
 import { openAboutSettings, openSettingsSection, useUpdate } from '@/data/useUpdate'
 
 const DAY_MS = 86_400_000
-const RECENT_LIMIT = 8
+const RECENT_LIMIT = 10
+const PINNED_LIMIT = 8
+const LOAD_STEP = 20
 const cleanError = (m: string) => m.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 const usd = (n: number) => (n >= 100 ? `$${Math.round(n)}` : `$${n.toFixed(2)}`)
 
@@ -64,36 +70,6 @@ function storedTab<T extends string>(key: string, tabs: Tab<T>[]): T | null {
   return tabs.find((t) => t.id === saved)?.id ?? null
 }
 
-function SessionTabs<T extends string>({ tabs, tab, counts, onTab }: { tabs: Tab<T>[]; tab: T; counts: Record<T, number>; onTab: (t: T) => void }) {
-  return (
-    <span role="tablist" style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: 2, background: 'var(--hover)', borderRadius: 8, fontSize: 12.5, fontWeight: 400, color: 'var(--tx2)' }}>
-      {tabs.map((t) => {
-        const on = tab === t.id
-        return (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={on}
-            onClick={() => onTab(t.id)}
-            style={{
-              height: 26,
-              padding: '0 10px',
-              borderRadius: 6,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              ...(on ? { background: 'var(--panel)', boxShadow: '0 0 0 1px var(--line)', fontWeight: 500, color: 'var(--tx)' } : {})
-            }}
-          >
-            {t.label}
-            <span style={{ color: 'var(--tx3)', fontWeight: 400 }}>{counts[t.id]}</span>
-          </button>
-        )
-      })}
-    </span>
-  )
-}
-
 function LinkButton({ children, onClick }: { children: string; onClick: () => void }) {
   return (
     <button onClick={onClick} style={{ fontSize: 12.5, color: 'var(--tx2)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
@@ -103,7 +79,7 @@ function LinkButton({ children, onClick }: { children: string; onClick: () => vo
   )
 }
 
-const CARD = { border: '1px solid var(--line)', borderRadius: 12, padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 } as const
+const CARD = { border: '1px solid var(--line)', borderRadius: 8, padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 } as const
 
 function CardTitle({ title, hint }: { title: string; hint?: string }) {
   return (
@@ -225,7 +201,8 @@ export function OverviewPage({
   onGo,
   onPin,
   onArchive,
-  onDelete
+  onDelete,
+  meeting
 }: {
   sessions: SessionSummary[]
   items: SessionIndexItem[]
@@ -237,6 +214,7 @@ export function OverviewPage({
   onPin?: (id: string) => void
   onArchive?: (id: string) => void
   onDelete?: (id: string) => Promise<void>
+  meeting?: UpcomingMeeting
 }) {
   const api = window.kokpit
   const [toDelete, setToDelete] = useState<SessionSummary | null>(null)
@@ -270,12 +248,12 @@ export function OverviewPage({
     }
   }, [api])
 
-  const [showAll, setShowAll] = useState(false)
+  const [extra, setExtra] = useState(0)
   const [listTab, setListTab] = useState<ListTab>(() => storedTab('kokpit.overviewListTab', LIST_TABS) ?? 'recent')
   const pickListTab = (t: ListTab) => {
     localStorage.setItem('kokpit.overviewListTab', t)
     setListTab(t)
-    setShowAll(false)
+    setExtra(0)
   }
   const lists: Record<ListTab, SessionSummary[]> = {
     recent: sessions,
@@ -283,7 +261,8 @@ export function OverviewPage({
   }
 
   const full = lists[listTab]
-  const visible = showAll ? full : full.slice(0, RECENT_LIMIT)
+  const split = listTab === 'recent' ? overviewRecent(full, RECENT_LIMIT) : { shown: full.slice(0, PINNED_LIMIT), rest: full.slice(PINNED_LIMIT) }
+  const visible = [...split.shown, ...split.rest.slice(0, extra)]
   const hidden = full.length - visible.length
 
   const shown = useMemo(() => {
@@ -299,14 +278,7 @@ export function OverviewPage({
 
   return (
     <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--panel)', overflow: 'auto', containerType: 'inline-size', containerName: 'overview' }}>
-      <div className="drag" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '22px 28px 4px', flexShrink: 0 }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: '-.01em' }}>Overview</h1>
-          <span style={{ fontSize: 13, color: 'var(--tx2)' }}>
-            {new Date(nowMs).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
-          </span>
-        </div>
-        <span style={{ flex: 1 }} />
+      <PageHeader title="Overview" meta={new Date(nowMs).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}>
         {update?.hasUpdate && (
           <button
             onClick={() => openAboutSettings(onGo)}
@@ -315,9 +287,9 @@ export function OverviewPage({
               display: 'inline-flex',
               alignItems: 'center',
               gap: 7,
-              height: 32,
-              padding: '0 12px 0 10px',
-              borderRadius: 8,
+              height: 28,
+              padding: '0 10px 0 8px',
+              borderRadius: 6,
               background: 'var(--run-bg)',
               border: '1px solid var(--line)',
               fontSize: 13,
@@ -330,11 +302,13 @@ export function OverviewPage({
           </button>
         )}
         <DoctorButton checks={checks} onOpen={() => openSettingsSection('doctor', onGo)} />
-        <PrimaryButton icon="add" hint="⌘N" onClick={onNew}>
+        <PrimaryButton icon="add" onClick={onNew}>
           New session
         </PrimaryButton>
-      </div>
+      </PageHeader>
 
+
+      {meeting && <MeetingBanner meeting={meeting} />}
 
       <Section title="Usage">
         <div className="usage-grid" style={{ padding: '0 28px 8px' }}>
@@ -353,17 +327,27 @@ export function OverviewPage({
         </div>
       </Section>
 
-      <Section
-        title={<SessionTabs tabs={LIST_TABS} tab={listTab} counts={{ recent: lists.recent.length, pinned: lists.pinned.length }} onTab={pickListTab} />}
-        action={<LinkButton onClick={() => onGo('sessions')}>All sessions</LinkButton>}
-      >
+      <section style={{ display: 'flex', flexDirection: 'column' }}>
+        <div style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', height: 40, padding: '8px 28px 0' }}>
+          <Tabs
+            label="Session list"
+            value={listTab}
+            onChange={pickListTab}
+            items={LIST_TABS.map((t) => ({ id: t.id, label: t.label, count: t.id === 'pinned' && lists.pinned.length ? lists.pinned.length : null }))}
+          />
+          <span style={{ flex: 1 }} />
+          <span style={{ alignSelf: 'center' }}>
+            <LinkButton onClick={() => onGo('sessions')}>All sessions</LinkButton>
+          </span>
+        </div>
         <div role="tabpanel" style={{ borderTop: '1px solid var(--line)', marginBottom: 28 }}>
           {visible.length ? (
             <>
-              <div style={{ display: 'grid', gridTemplateColumns: SESSION_COLS_COMPACT_NO_COST, columnGap: 16, padding: '8px 28px', fontSize: 11.5, color: 'var(--tx3)', borderBottom: '1px solid var(--line)' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: SESSION_COLS_COMPACT_NO_COST, columnGap: 14, padding: '6px 28px', fontSize: 11.5, fontWeight: 500, color: 'var(--tx3)', borderBottom: '1px solid var(--line)' }}>
                 <span />
                 <span>Session</span>
-                <span>Repo / branch</span>
+                <span>Last message</span>
+                <span>Repo</span>
                 <span>PR</span>
                 <span style={{ textAlign: 'right' }}>Activity</span>
               </div>
@@ -371,7 +355,6 @@ export function OverviewPage({
                 <SessionRow
                   key={s.id}
                   s={s}
-                  compact
                   hideCost
                   onOpen={() => onOpen(s.id)}
                   onAllow={() => onAllow(s.id, s.askId)}
@@ -385,12 +368,18 @@ export function OverviewPage({
             <Empty>{LIST_TABS.find((t) => t.id === listTab)?.empty}</Empty>
           )}
           {hidden > 0 && (
-            <button onClick={() => setShowAll(true)} style={{ width: '100%', padding: '12px 28px', textAlign: 'left', fontSize: 12.5, color: 'var(--tx2)', borderBottom: '1px solid var(--line-soft)', cursor: 'pointer' }}>
-              Show {hidden} more
+            <button
+              onClick={() => setExtra((n) => n + LOAD_STEP)}
+              className="menu-item"
+              style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', padding: '12px 28px', textAlign: 'left', fontSize: 12.5, color: 'var(--tx2)', borderBottom: '1px solid var(--line-soft)', cursor: 'pointer' }}
+            >
+              <Icon name="expand_more" size={16} color="var(--tx3)" />
+              Load {Math.min(LOAD_STEP, hidden)} more
+              <span style={{ color: 'var(--tx3)' }}>· {hidden} left</span>
             </button>
           )}
         </div>
-      </Section>
+      </section>
       {toDelete && <DeleteDialog dialog={deleteState} picked={[toDelete]} titleOf={() => toDelete.title} onConfirm={() => void runDelete()} onClose={closeDelete} />}
     </main>
   )

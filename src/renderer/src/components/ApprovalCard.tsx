@@ -18,12 +18,10 @@ function isTyping(e: KeyboardEvent) {
 
 function CardButton({
   primary,
-  hint,
   onClick,
   children
 }: {
   primary?: boolean
-  hint: string
   onClick?: () => void
   children: ReactNode
 }) {
@@ -45,9 +43,6 @@ function CardButton({
       }}
     >
       {children}
-      <span className="key-hint" style={{ font: "400 11px/1 'Geist Mono',monospace", ...(primary ? { opacity: 0.6 } : { color: 'var(--tx3)' }) }}>
-        {hint}
-      </span>
     </button>
   )
 }
@@ -98,7 +93,7 @@ export function ApprovalCard({
     <div
       style={{
         border: '1px solid var(--wait-line)',
-        borderRadius: 10,
+        borderRadius: 8,
         background: 'var(--panel)',
         boxShadow: '0 0 0 3px var(--wait-bg)',
         overflow: 'hidden',
@@ -168,7 +163,7 @@ export function ApprovalCard({
             {onViewDiff && <button
               onClick={onViewDiff}
               style={{
-                fontFamily: 'Geist,sans-serif',
+                fontFamily: 'var(--font-ui)',
                 fontSize: 12,
                 color: 'var(--tx2)',
                 textDecoration: 'underline',
@@ -233,7 +228,7 @@ export function ApprovalCard({
       </div>
       {request.type !== 'question' && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 14px 14px', flexWrap: 'wrap' }}>
-          <CardButton primary hint={safe ? '' : 'Y'} onClick={onAllow}>
+          <CardButton primary onClick={onAllow}>
             Allow once
           </CardButton>
           {onAlwaysAllow && (
@@ -266,12 +261,11 @@ export function ApprovalCard({
               >
                 {request.rule}
               </span>
-              {!safe && <span className="key-hint" style={{ font: "400 11px/1 'Geist Mono',monospace", color: 'var(--tx3)' }}>A</span>}
             </button>
           )}
           <span style={{ flex: 1 }} />
           <span style={{ color: 'var(--tx2)', display: 'inline-flex' }}>
-            <CardButton hint="N" onClick={onDeny}>
+            <CardButton onClick={onDeny}>
               Deny
             </CardButton>
           </span>

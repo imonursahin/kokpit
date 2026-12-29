@@ -28,6 +28,7 @@ export type Page =
   | 'jira'
   | 'prs'
   | 'calendar'
+  | 'schedules'
   | 'instructions'
   | 'skills'
   | 'agents'

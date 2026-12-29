@@ -32,6 +32,10 @@ export type Step = {
   images?: number
 }
 
+export function isPinnedStep(s: Step): boolean {
+  return s.label === 'Skill' || !!s.workflow
+}
+
 export const SubagentOpen = createContext<((agentId: string) => void) | null>(null)
 
 export function StepRow({ step }: { step: Step }) {

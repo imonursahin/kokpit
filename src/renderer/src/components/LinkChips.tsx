@@ -177,6 +177,7 @@ export function PrChip({ label, url, jiraKey, align }: { label: string; url: str
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, font: "12px/1 'Geist Mono',monospace", color: 'var(--tx2)', cursor: many ? 'default' : 'pointer' }}>
         <Icon name="merge" size={14} color="var(--tx3)" />
         {label}
+        {many && <span style={{ color: 'var(--tx3)' }}>+{data.data.length - 1}</span>}
       </span>
       {isOpen && (
         <Popover width={380} align={align}>

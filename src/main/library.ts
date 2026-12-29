@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
+import { argumentLines, entryBody } from '../shared/libraryBody'
 import type { CreateLibraryEntry, ImportResult, LibraryEntry, LibraryFormat, LibraryKind, LibraryListing } from '../shared/library'
 
 const HOME = homedir()
@@ -102,12 +103,7 @@ async function sources(home: string): Promise<Source[]> {
   return out
 }
 
-export function argumentLines(hint: string): string {
-  const names = hint.match(/<[^>]+>|\S+/g) ?? []
-  if (names.length === 0) return ''
-  if (names.length === 1) return '$ARGUMENTS\n'
-  return names.map((n, i) => `${n}: $${i}\n`).join('')
-}
+export { argumentLines }
 
 export function dropIndexLines(index: string, file: string): string {
   const link = `](${file})`
@@ -292,10 +288,7 @@ export class Library {
       case 'commands': {
         if (!NAME.test(input.name)) throw new Error('Name: lowercase letters, digits and dashes')
         file = input.kind === 'skills' ? join(this.home, 'skills', input.name, 'SKILL.md') : join(this.home, input.kind, `${input.name}.md`)
-        body =
-          input.kind === 'commands'
-            ? `---\ndescription: ${desc}\n${args ? `argument-hint: ${args}\n` : ''}---\n\n${argumentLines(args)}`
-            : `---\nname: ${input.name}\ndescription: ${desc}\n---\n\n# ${title(input.name)}\n\n`
+        body = entryBody(input.kind, { name: input.name, desc, args, model: input.model, tools: input.tools })
         break
       }
       case 'hooks': {

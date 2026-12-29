@@ -23,6 +23,8 @@ import { Terminals } from './terminal'
 import { SessionShells } from './terminal/shells'
 import { RemoteSessions } from './remote'
 import { ControlError, ControlSocket, handToPhone, type NewSessionRequest } from './control'
+import { Schedules, runCheckCommand } from './schedules'
+import { itemPrompt, itemTitle } from '../shared/schedules'
 import { syncReplyCommands } from './replyCommands'
 import { playDoneSound } from './sound'
 import { caffeinate } from './keepAwake'
@@ -37,8 +39,7 @@ import { focusAndNavigate } from './tray'
 import type { KokpitSettings, PlanUsage, UpdateStatus } from '../shared/settings'
 import { SearchIndex } from './search'
 import { relativeTime } from '../shared/time'
-import { buildDetail, buildSubagentDetail, fullFileDiff, readTaskOutput, readToolImage, readWorkflowRun, workingTreeFiles } from './sessions/detail'
-import { revertFile } from './sessions/revert'
+import { buildDetail, buildSubagentDetail, fullFileDiff, readGateAsk, readTaskOutput, readToolImage, readWorkflowRun, workingTreeFiles } from './sessions/detail'
 import { KokpitSessions } from './sessions/origin'
 import { liveListStatus, readCliStatuses } from './sessions/live'
 import { listFiles, rankFiles } from './files'
@@ -221,7 +222,6 @@ export function registerIpc(
     }
   }
 
-  const revertable = new Map<string, { root: string; paths: Set<string> }>()
   phoneHandle('sessions:list', () => refresh())
   ipcMain.handle('app:user', async () => {
     const git = async (key: string) => {
@@ -252,6 +252,12 @@ export function registerIpc(
     if (!item) throw new Error(`session ${id} not found`)
     return readTaskOutput(item, taskId)
   })
+  phoneHandle('sessions:gateAsk', async (_e, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('invalid gate request')
+    const item = store.items().find((i) => i.id === id)
+    if (!item) return null
+    return readGateAsk(item, Date.now())
+  })
   phoneHandle('sessions:toolImage', async (_e, id: unknown, toolUseId: unknown, index: unknown) => {
     if (typeof id !== 'string' || typeof toolUseId !== 'string' || typeof index !== 'number') throw new Error('invalid image request')
     const item = withLive(store.items()).find((i) => i.id === id)
@@ -267,8 +273,6 @@ export function registerIpc(
     const processAlive = !!kokpitLive || readCliStatuses().has(id)
     const liveTasks = kokpitLive ? (kokpitLive.background ?? []).flatMap((t) => [t.taskId, t.toolUseId].filter((v): v is string => !!v)) : undefined
     const detail = await buildDetail(item, Date.now(), { maxTurns: limit, processAlive, liveTasks })
-    if (detail.filesRoot) revertable.set(id, { root: detail.filesRoot, paths: new Set(detail.files.map((f) => f.path)) })
-    else revertable.delete(id)
     return detail
   })
   phoneHandle('sessions:rename', async (_e, id: unknown, title: unknown) => {
@@ -279,29 +283,29 @@ export function registerIpc(
     await renameSession(id, clean)
     void broadcast()
   })
-  ipcMain.handle('sessions:delete', async (_e, rawId: unknown) => {
+  const removeSession = async (rawId: unknown, stopLive = false): Promise<void> => {
+    const busy = (state: string) => state === 'running' || state === 'waiting' || state === 'starting'
     const unsaved = typeof rawId === 'string' && /^(pending-)?[0-9a-f-]{36}$/i.test(rawId) ? runner.list().find((l) => l.sessionId === rawId) : undefined
     if (unsaved && !store.items().some((i) => i.id === rawId)) {
-      if (unsaved.state === 'running' || unsaved.state === 'waiting' || unsaved.state === 'starting') throw new Error('Claude is still working in this session. Stop it first.')
+      if (!stopLive && busy(unsaved.state)) throw new Error('Claude is still working in this session. Stop it first.')
       runner.close(unsaved.sessionId)
       return
     }
     const id = assertSessionId(rawId)
     const live = runner.list().find((l) => l.sessionId === id)
-    if (live && (live.state === 'running' || live.state === 'waiting' || live.state === 'starting'))
-      throw new Error('Claude is still working in this session. Stop it first.')
+    if (!stopLive && live && busy(live.state)) throw new Error('Claude is still working in this session. Stop it first.')
     const item = withLive(store.items()).find((i) => i.id === id)
     if (!item) throw new Error('Session not found')
-    if (item.status === 'running') throw new Error('This session is running in a terminal. Stop it there first.')
+    if (item.status === 'running' && !(stopLive && live)) throw new Error('This session is running in a terminal. Stop it there first.')
     if (live) runner.close(id)
     shells.close(id)
     await deleteSessionTraces(id, (sid) => deleteSession(sid))
     store.forget(item.file)
     search.drop(item.file)
     kokpitSessions.remove(id)
-    revertable.delete(id)
     void broadcast()
-  })
+  }
+  ipcMain.handle('sessions:delete', (_e, rawId: unknown) => removeSession(rawId))
 
   const mcpCtx = (): McpContext => ({
     executable: claudeExecutable || (bundledClaude && existsSync(bundledClaude) ? bundledClaude : undefined),
@@ -446,6 +450,60 @@ export function registerIpc(
     }
     return { id: tempId, name: req.name, note: 'The session is starting but has no id yet. It shows up in GET /sessions shortly.' }
   }
+  const waitForId = async (tempId: string): Promise<string> => {
+    for (let waited = 0; waited < 30_000; waited += 250) {
+      const id = runner.sessionIdFor(tempId)
+      if (!id) throw new Error('The session stopped before it started. Open it in Kokpit to see why.')
+      if (!id.startsWith('pending-')) return id
+      await new Promise((r) => setTimeout(r, 250))
+    }
+    return tempId
+  }
+  const schedules = new Schedules(
+    join(app.getPath('userData'), 'schedules.json'),
+    async (s, previous, item) => {
+      if (!existsSync(s.cwd)) throw new Error(`Folder not found: ${s.cwd}`)
+      const d = await settings.get()
+      const turn = { model: s.model ?? d.defaultModel, effort: s.effort ?? d.defaultEffort, mode: s.mode ?? d.defaultMode }
+      if (item) {
+        const { tempId } = await runner.start({ cwd: s.cwd, prompt: itemPrompt(s.prompt, item), title: itemTitle(s.name, item), ...turn })
+        return waitForId(tempId)
+      }
+      if (previous) {
+        if (runner.list().some((l) => l.sessionId === previous)) {
+          await runner.send(previous, s.prompt)
+          return previous
+        }
+        const item = withLive(store.items()).find((i) => i.id === previous)
+        if (item?.file && item.status !== 'running' && item.status !== 'waiting' && existsSync(item.cwd)) {
+          const { tempId } = await runner.start({ cwd: item.cwd, prompt: s.prompt, resumeId: previous, ...turn })
+          return waitForId(tempId)
+        }
+      }
+      const { tempId } = await runner.start({ cwd: s.cwd, prompt: s.prompt, title: s.name, ...turn })
+      return waitForId(tempId)
+    },
+    () => {
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send('schedules:changed')
+    },
+    () => new Date(),
+    (s) => {
+      if (s.check?.kind === 'claude') return runner.check(s.cwd, s.check.prompt)
+      if (s.check?.kind === 'command') return runCheckCommand(s.check.command, s.cwd)
+      return Promise.resolve('')
+    }
+  )
+  ipcMain.handle('schedules:list', () => schedules.list())
+  ipcMain.handle('schedules:save', (_e, raw: unknown) => schedules.upsert(raw))
+  ipcMain.handle('schedules:enable', (_e, id: unknown, enabled: unknown) => schedules.setEnabled(id, enabled))
+  ipcMain.handle('schedules:delete', async (_e, id: unknown) => {
+    const runs = (await schedules.list()).find((s) => s.id === id)?.runs ?? []
+    const list = await schedules.remove(id)
+    for (const sid of new Set(runs.flatMap((r) => (r.sessionId ? [r.sessionId] : [])))) await removeSession(sid, true).catch(() => undefined)
+    return list
+  })
+  ipcMain.handle('schedules:runNow', (_e, id: unknown) => schedules.runNow(id))
+  schedules.start()
   const control = new ControlSocket(controlFile, {
     send: sendFromControl,
     create: createFromControl,
@@ -523,17 +581,6 @@ export function registerIpc(
   ipcMain.handle('plugins:marketplaceRemove', (_e, name: unknown) => marketplaceRemove(mcpCtx(), name))
   ipcMain.handle('plugins:marketplaceUpdate', (_e, name: unknown) => marketplaceUpdate(mcpCtx(), name))
   ipcMain.handle('plugins:act', (_e, action: unknown, id: unknown, scope: unknown, projectPath: unknown) => pluginAction(mcpCtx(), action, id, scope, projectPath))
-
-  ipcMain.handle('changes:revert', async (_e, id: unknown, path: unknown) => {
-    if (typeof id !== 'string' || typeof path !== 'string') throw new Error('invalid revert request')
-    const known = revertable.get(id)
-    if (!known) throw new Error("This session's changes are not in a git working tree, so Kokpit can't revert them")
-    if (!known.paths.has(path)) throw new Error('This file is not among the session changes; reopen the session and try again')
-    const result = await revertFile(known.root, path, (abs) => shell.trashItem(abs))
-    known.paths.delete(path)
-    void broadcast()
-    return result
-  })
 
   const library = new Library()
   let repos: LibraryRepo[] = []
@@ -841,12 +888,13 @@ export function registerIpc(
     ipcMain.removeHandler('mobile:resetToken')
     void phone.dispose()
     void control.dispose()
+    schedules.dispose()
     clearInterval(planTick)
     if (timer) clearTimeout(timer)
     watcher?.close()
     ipcMain.removeHandler('sessions:list')
     ipcMain.removeHandler('sessions:detail')
-    for (const ch of ['library:list', 'library:save', 'library:create', 'library:createFile', 'library:import', 'library:delete', 'search:query', 'runner:list', 'runner:start', 'runner:send', 'runner:respond', 'runner:interrupt', 'runner:commands', 'runner:models', 'runner:cancelQueued', 'runner:rewindFiles', 'files:mention', 'shell:run', 'memory:append', 'runner:setMode', 'integrations:status', 'integrations:connectJira', 'integrations:connectGithub', 'integrations:connectGoogle', 'calendar:events', 'integrations:disconnect', 'jira:issues', 'jira:issue', 'github:prs', 'app:user', 'changes:revert', 'github:prsByUrl', 'settings:get', 'settings:update', 'settings:export', 'settings:import', 'app:info', 'app:openFolder', 'app:keepAwake', 'app:doctor', 'app:planUsage', 'tray:refreshUsage', 'app:testNotification', 'sessions:rebuild', 'dialog:pickFiles', 'jira:comment', 'github:mine', 'github:counts', 'sessions:rename', 'sessions:delete', 'sessions:subagent', 'sessions:workflow', 'sessions:taskOutput', 'sessions:toolImage', 'runner:stopTask', 'mcp:status', 'mcp:remove', 'mcp:logout', 'mcp:add', 'mcp:desktopServers', 'mcp:importDesktop', 'term:mcpLogin', 'term:update', 'update:get', 'update:check', 'app:relaunch', 'term:write', 'term:resize', 'term:kill', 'remote:list', 'remote:attach', 'remote:stop', 'remote:start', 'plugins:list', 'plugins:details', 'plugins:act', 'plugins:updates', 'plugins:available', 'plugins:install', 'plugins:options', 'plugins:saveOptions', 'plugins:marketplaces', 'plugins:marketplaceAdd', 'plugins:marketplaceRemove', 'plugins:marketplaceUpdate', 'app:testSound', 'mcp:reconnect', 'runner:restart', 'term:shell', 'runner:btw', 'runner:fork', 'changes:diff', 'changes:fullFile', 'changes:openInEditor', 'app:stopLeftovers'])
+    for (const ch of ['library:list', 'library:save', 'library:create', 'library:createFile', 'library:import', 'library:delete', 'search:query', 'runner:list', 'runner:start', 'runner:send', 'runner:respond', 'runner:interrupt', 'runner:commands', 'runner:models', 'runner:cancelQueued', 'runner:rewindFiles', 'files:mention', 'shell:run', 'memory:append', 'runner:setMode', 'integrations:status', 'integrations:connectJira', 'integrations:connectGithub', 'integrations:connectGoogle', 'calendar:events', 'integrations:disconnect', 'jira:issues', 'jira:issue', 'github:prs', 'app:user', 'github:prsByUrl', 'settings:get', 'settings:update', 'settings:export', 'settings:import', 'app:info', 'app:openFolder', 'app:keepAwake', 'app:doctor', 'app:planUsage', 'tray:refreshUsage', 'app:testNotification', 'sessions:rebuild', 'dialog:pickFiles', 'jira:comment', 'github:mine', 'github:counts', 'sessions:rename', 'sessions:delete', 'sessions:subagent', 'sessions:workflow', 'sessions:taskOutput', 'sessions:gateAsk', 'sessions:toolImage', 'runner:stopTask', 'mcp:status', 'mcp:remove', 'mcp:logout', 'mcp:add', 'mcp:desktopServers', 'mcp:importDesktop', 'term:mcpLogin', 'term:update', 'update:get', 'update:check', 'app:relaunch', 'term:write', 'term:resize', 'term:kill', 'remote:list', 'remote:attach', 'remote:stop', 'remote:start', 'plugins:list', 'plugins:details', 'plugins:act', 'plugins:updates', 'plugins:available', 'plugins:install', 'plugins:options', 'plugins:saveOptions', 'plugins:marketplaces', 'plugins:marketplaceAdd', 'plugins:marketplaceRemove', 'plugins:marketplaceUpdate', 'app:testSound', 'mcp:reconnect', 'runner:restart', 'term:shell', 'runner:btw', 'runner:fork', 'changes:diff', 'changes:fullFile', 'changes:openInEditor', 'app:stopLeftovers', 'schedules:list', 'schedules:save', 'schedules:enable', 'schedules:delete', 'schedules:runNow'])
       ipcMain.removeHandler(ch)
     stopAwake?.()
     runner.dispose()

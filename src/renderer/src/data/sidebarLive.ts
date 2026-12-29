@@ -1,14 +1,10 @@
 import type { SessionSummary } from '@shared/types'
 import type { PlanUsage } from '@shared/settings'
 
-export const LIVE_MAX = 10
-
-export function liveSessions(sessions: SessionSummary[], max = LIVE_MAX): { items: SessionSummary[]; extra: number } {
+export function sidebarList(sessions: SessionSummary[]): SessionSummary[] {
   const waiting = sessions.filter((s) => s.status === 'waiting')
-  const running = sessions.filter((s) => s.status === 'running')
-  const unread = sessions.filter((s) => s.status === 'done' && s.unread)
-  const all = [...waiting, ...running, ...unread]
-  return { items: all.slice(0, max), extra: Math.max(0, all.length - max) }
+  const rest = sessions.filter((s) => s.status === 'running' || (s.status !== 'waiting' && s.unread))
+  return [...waiting, ...rest]
 }
 
 export type LimitBarState = { pct: number; tone: 'ok' | 'wait' | 'err'; resetsAt: string }
@@ -26,19 +22,3 @@ export function resetClock(iso: string): string {
   return Number.isFinite(t) ? new Date(t).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) : ''
 }
 
-export const CLOSED_KEY = 'kokpit.sidebarClosed'
-
-export function parseClosed(raw: string | null): string[] {
-  try {
-    const v: unknown = JSON.parse(raw ?? '[]')
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
-  } catch {
-    return []
-  }
-}
-
-export function liveLabel(items: { status: string }[]): string {
-  const running = items.filter((s) => s.status !== 'done').length
-  const unread = items.length - running
-  return [running ? `Running ${running}` : '', unread ? `Unread ${unread}` : ''].filter(Boolean).join(' · ')
-}

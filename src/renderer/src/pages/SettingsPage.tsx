@@ -1,6 +1,8 @@
 import { ConnectionsPanel } from './ConnectionsPage'
+import { PageHeader } from '@/components/PageHeader'
 import { QuickRepliesSettings } from './QuickRepliesSettings'
-import { useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { Banner, Toast } from '@/components/Banner'
 import {
   DEFAULT_SETTINGS,
   EFFORT_CHOICES,
@@ -33,21 +35,22 @@ const BACKUP_BUTTON = { display: 'inline-flex', alignItems: 'center', gap: 6, he
 
 const MONO = "'Geist Mono',monospace"
 
-type SectionId = 'general' | 'connections' | 'quickReplies' | 'quickPrompt' | 'phone' | 'claude' | 'notifications' | 'github' | 'sessions' | 'doctor' | 'about'
+type SectionId = 'general' | 'connections' | 'quickReplies' | 'quickPrompt' | 'phone' | 'claude' | 'notifications' | 'sessions' | 'doctor' | 'about'
 
-const SECTIONS: { id: SectionId; icon: string; label: string; sub: string }[] = [
-  { id: 'general', icon: 'contrast', label: 'General', sub: 'How Kokpit looks' },
-  { id: 'connections', icon: 'cable', label: 'Connections', sub: 'Claude uses these to read your tasks, open pull requests and post updates' },
-  { id: 'quickReplies', icon: 'quickreply', label: 'Quick replies', sub: 'Ready messages you can drop into the message box from the button next to the paperclip' },
-  { id: 'quickPrompt', icon: 'keyboard_command_key', label: 'Quick prompt', sub: 'Send a screenshot and a message to Claude from any app' },
-  { id: 'phone', icon: 'smartphone', label: 'Phone access', sub: 'Use your sessions from your phone over your own Tailscale network' },
-  { id: 'claude', icon: 'bolt', label: 'Claude', sub: 'Defaults for new sessions and which Claude Code runs them' },
-  { id: 'notifications', icon: 'notifications', label: 'Notifications', sub: 'macOS alerts for sessions, pull requests and meetings' },
-  { id: 'github', icon: 'merge', label: 'GitHub', sub: 'The pull requests page and the count in the sidebar' },
-  { id: 'sessions', icon: 'forum', label: 'Sessions', sub: 'Where Kokpit reads your Claude Code sessions' },
-  { id: 'doctor', icon: 'stethoscope', label: 'Doctor', sub: 'What Kokpit needs on this machine, and whether it is there' },
-  { id: 'about', icon: 'info', label: 'About', sub: 'Version and where Kokpit keeps its data' }
+const SECTIONS: { id: SectionId; icon: string; hue: number; label: string; sub: string; group: string }[] = [
+  { id: 'general', icon: 'contrast', hue: 30, label: 'General', sub: 'Theme, menu bar and backups', group: 'Kokpit' },
+  { id: 'notifications', icon: 'notifications', hue: 0, label: 'Notifications', sub: 'macOS alerts for sessions, pull requests and meetings', group: 'Kokpit' },
+  { id: 'sessions', icon: 'forum', hue: 200, label: 'Sessions', sub: 'Tags, automated runs and where Kokpit reads your sessions', group: 'Kokpit' },
+  { id: 'claude', icon: 'bolt', hue: 75, label: 'Claude', sub: 'Defaults for new sessions and which Claude Code runs them', group: 'Claude' },
+  { id: 'quickReplies', icon: 'quickreply', hue: 150, label: 'Quick replies', sub: 'Ready messages you can drop into the message box from the button next to the paperclip', group: 'Claude' },
+  { id: 'quickPrompt', icon: 'keyboard_command_key', hue: 285, label: 'Quick prompt', sub: 'Send a screenshot and a message to Claude from any app', group: 'Claude' },
+  { id: 'connections', icon: 'cable', hue: 255, label: 'Connections', sub: 'Jira, GitHub and Google, and how often GitHub is checked', group: 'Connections' },
+  { id: 'phone', icon: 'smartphone', hue: 330, label: 'Phone access', sub: 'Use your sessions from your phone over your own Tailscale network', group: 'Connections' },
+  { id: 'doctor', icon: 'stethoscope', hue: 150, label: 'Doctor', sub: 'What Kokpit needs on this machine, and whether it is there', group: 'Help' },
+  { id: 'about', icon: 'info', hue: 255, label: 'About', sub: 'Version, updates and where Kokpit keeps its data', group: 'Help' }
 ]
+
+const MOVED: Record<string, SectionId> = { github: 'connections' }
 
 const SESSION_EVENTS: NotifyEvent[] = ['sessionWaiting', 'sessionDone', 'sessionError']
 const PR_EVENTS: NotifyEvent[] = ['prChecksFailed', 'prChangesRequested', 'prReviewRequested']
@@ -57,7 +60,7 @@ function Group({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       {title && <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--tx3)', padding: '0 4px' }}>{title}</span>}
-      <div style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '0 18px', display: 'flex', flexDirection: 'column' }}>
+      <div style={{ border: '1px solid var(--line)', borderRadius: 8, padding: '0 18px', display: 'flex', flexDirection: 'column' }}>
         {children}
       </div>
     </section>
@@ -586,8 +589,9 @@ function Updates({ version, packaged }: { version: string; packaged: boolean }) 
 }
 
 function initialSection(): SectionId {
-  const saved = localStorage.getItem('kokpit.settingsSection')
-  return SECTIONS.some((s) => s.id === saved) ? (saved as SectionId) : 'general'
+  const saved = localStorage.getItem('kokpit.settingsSection') ?? ''
+  const id = MOVED[saved] ?? saved
+  return SECTIONS.find((s) => s.id === id)?.id ?? 'general'
 }
 
 export function SettingsPage({
@@ -684,10 +688,8 @@ export function SettingsPage({
 
   return (
     <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--panel)', overflow: 'hidden' }}>
-      <div className="drag" style={{ padding: '22px 28px 18px', flexShrink: 0 }}>
-        <h1 style={{ margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: '-.01em' }}>Settings</h1>
-      </div>
-      <div style={{ flex: 1, minHeight: 0, display: 'flex', borderTop: '1px solid var(--line)' }}>
+      <PageHeader title="Settings" />
+      <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
         <nav
           aria-label="Settings sections"
           style={{
@@ -700,41 +702,50 @@ export function SettingsPage({
             gap: 1
           }}
         >
-          {SECTIONS.map((s) => {
+          {SECTIONS.map((s, i) => {
             const on = s.id === section
+            const heading = s.group !== SECTIONS[i - 1]?.group ? s.group : ''
             return (
-              <button
-                key={s.id}
-                onClick={() => pick(s.id)}
-                aria-current={on ? 'page' : undefined}
-                className={on ? undefined : 'menu-item'}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 10,
-                  height: 32,
-                  padding: '0 10px',
-                  borderRadius: 7,
-                  textAlign: 'left',
-                  fontSize: 13,
-                  fontWeight: on ? 500 : 400,
-                  color: on ? 'var(--tx)' : 'var(--tx2)',
-                  background: on ? 'var(--sel)' : undefined
-                }}
-              >
-                <Icon name={s.icon} size={17} color={on ? 'var(--tx)' : 'var(--tx3)'} />
-                {s.label}
-              </button>
+              <Fragment key={s.id}>
+                {heading && <span style={{ padding: i ? '14px 10px 4px' : '2px 10px 4px', fontSize: 11, fontWeight: 600, color: 'var(--tx3)' }}>{heading}</span>}
+                <button
+                  onClick={() => pick(s.id)}
+                  aria-current={on ? 'page' : undefined}
+                  className={on ? undefined : 'menu-item'}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    height: 32,
+                    padding: '0 10px',
+                    borderRadius: 7,
+                    textAlign: 'left',
+                    fontSize: 13,
+                    fontWeight: on ? 500 : 400,
+                    color: on ? 'var(--tx)' : 'var(--tx2)',
+                    background: on ? 'var(--sel)' : undefined
+                  }}
+                >
+                  <Icon name={s.icon} size={17} color={on ? 'var(--tx)' : 'var(--tx3)'} />
+                  {s.label}
+                </button>
+              </Fragment>
             )
           })}
         </nav>
 
         <div style={{ flex: 1, minWidth: 0, overflow: 'auto' }}>
           <div style={{ maxWidth: 760, padding: '24px 32px 40px', display: 'flex', flexDirection: 'column', gap: 22 }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600, letterSpacing: '-.01em' }}>{current.label}</h2>
-              <span style={{ fontSize: 13, color: 'var(--tx2)' }}>{current.sub}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <span className="tint-tile" style={{ '--h': current.hue, width: 36, height: 36, borderRadius: 10, display: 'grid', placeItems: 'center', flexShrink: 0 } as CSSProperties}>
+                <Icon name={current.icon} size={20} />
+              </span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600, letterSpacing: '-.01em' }}>{current.label}</h2>
+                <span style={{ fontSize: 12.5, color: 'var(--tx2)' }}>{current.sub}</span>
+              </div>
             </div>
+            {msg?.tone === 'err' && <Banner tone="error" onDismiss={() => setMsg(null)}>{msg.text}</Banner>}
 
             {section === 'general' && (
               <Group>
@@ -776,6 +787,25 @@ export function SettingsPage({
             )}
 
             {section === 'connections' && <ConnectionsPanel />}
+
+            {section === 'connections' && (
+              <Group title="GitHub pull requests">
+                <Row label="Check every" hint="How often Kokpit asks GitHub for new pull requests">
+                  <Segmented
+                    value={String(settings?.githubRefreshMinutes ?? 1)}
+                    onChange={(v) => void save({ githubRefreshMinutes: Number(v) })}
+                    options={GITHUB_REFRESH_CHOICES.map((m) => ({ id: String(m), label: `${m} min` }))}
+                  />
+                </Row>
+                <Row label="Include draft PRs" hint="Only affects “Waiting for your review”. Your own drafts always show.">
+                  <Toggle
+                    label="Include draft PRs waiting for your review"
+                    on={settings?.includeDraftReviews ?? true}
+                    onChange={(v) => void save({ includeDraftReviews: v })}
+                  />
+                </Row>
+              </Group>
+            )}
 
             {section === 'quickReplies' && <QuickRepliesSettings />}
 
@@ -876,24 +906,6 @@ export function SettingsPage({
               </>
             )}
 
-            {section === 'github' && (
-              <Group>
-                <Row label="Check every" hint="How often Kokpit asks GitHub for new pull requests">
-                  <Segmented
-                    value={String(settings?.githubRefreshMinutes ?? 1)}
-                    onChange={(v) => void save({ githubRefreshMinutes: Number(v) })}
-                    options={GITHUB_REFRESH_CHOICES.map((m) => ({ id: String(m), label: `${m} min` }))}
-                  />
-                </Row>
-                <Row label="Include draft PRs" hint="Only affects “Waiting for your review”. Your own drafts always show.">
-                  <Toggle
-                    label="Include draft PRs waiting for your review"
-                    on={settings?.includeDraftReviews ?? true}
-                    onChange={(v) => void save({ includeDraftReviews: v })}
-                  />
-                </Row>
-              </Group>
-            )}
 
             {section === 'sessions' && (
               <Group title="Session tags">
@@ -946,8 +958,12 @@ export function SettingsPage({
               </>
             )}
 
-            {msg && <div style={{ fontSize: 12.5, color: msg.tone === 'err' ? 'var(--err)' : 'var(--ok)' }}>{msg.text}</div>}
           </div>
+          {msg?.tone === 'ok' && (
+            <div style={{ position: 'sticky', bottom: 0 }}>
+              <Toast text={msg.text} onDone={() => setMsg(null)} />
+            </div>
+          )}
         </div>
       </div>
     </main>

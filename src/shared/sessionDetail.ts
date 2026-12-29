@@ -67,6 +67,10 @@ export type WorkflowStep = { agentId: string; label: string; phase: string; stat
 
 export type WorkflowRun = { runId: string; steps: WorkflowStep[] }
 
+export type GateHold = { id: string; target: string; text: string; place?: string; severity?: string; seat?: string; consequence?: string; kinds: string[] }
+
+export type GateAsk = { runId: string; branch: string; deadline: string; holds: GateHold[] }
+
 export type SubagentDetail = SessionDetailData & {
   agent: { id: string; type: string; description: string; finished: boolean }
 }

@@ -1,20 +1,18 @@
 import type { SessionSummary } from '@shared/types'
-import { Dash, Icon, PrimaryButton, SecondaryButton, Tip } from './primitives'
-import { Status } from './Status'
-import { TagChip } from './TagChip'
-import { JiraChip, PrChip } from './LinkChips'
+import { Icon, PrimaryButton, SecondaryButton, Tip } from './primitives'
+import { plainSummary, shortActivity } from '../data/plainSummary'
+import { StatusMark, statusLabel } from './StatusMark'
+import { TagList } from './TagChip'
+import { PrChip } from './LinkChips'
 
-const SUB_COLOR = { running: 'var(--run)', waiting: 'var(--wait-tx)', error: 'var(--err)', done: 'var(--tx3)' } as const
-
-export const SESSION_COLS = '18px minmax(0,1fr) 80px 56px 72px 54px'
-export const SESSION_COLS_NO_COST = '18px minmax(0,1fr) 80px 56px 72px'
-export const SESSION_COLS_COMPACT_NO_COST = '18px minmax(0,1fr) 170px 56px 72px'
-export const SESSION_COLS_COMPACT = '18px minmax(0,1fr) 170px 56px 72px 54px'
+export const SESSION_COLS_NO_COST = '14px minmax(160px,1fr) minmax(0,2fr) 130px 64px 70px'
+export const SESSION_COLS = `${SESSION_COLS_NO_COST} 54px`
+export const SESSION_COLS_COMPACT_NO_COST = SESSION_COLS_NO_COST
+export const SESSION_COLS_COMPACT = SESSION_COLS
 
 export function SessionRow({
   s,
   selected,
-  compact,
   hideCost,
   onOpen,
   onAllow,
@@ -25,7 +23,6 @@ export function SessionRow({
 }: {
   s: SessionSummary
   selected?: boolean
-  compact?: boolean
   hideCost?: boolean
   onOpen?: () => void
   onAllow?: () => void
@@ -35,26 +32,90 @@ export function SessionRow({
   onDelete?: () => void
 }) {
   const waiting = s.status === 'waiting'
-  const subIcon =
-    s.status === 'running' ? 'arrow_right' : waiting ? (s.askType === 'question' ? 'help' : 'shield') : s.status === 'error' ? 'error' : ''
+
+  const sub = s.status === 'running' ? shortActivity(s.sub) : plainSummary(s.sub)
+  const state = statusLabel(s)
+  const actions = (
+    <>
+      {onPin ? (
+        <button
+          className={`row-pin${s.pinned ? ' on' : ''}`}
+          aria-label={s.pinned ? 'Unpin' : 'Pin to top'}
+          title={s.pinned ? 'Unpin' : 'Pin to top'}
+          aria-pressed={!!s.pinned}
+          onClick={(e) => {
+            e.stopPropagation()
+            onPin()
+          }}
+          style={{ display: 'flex', flexShrink: 0, padding: 2, borderRadius: 5, cursor: 'pointer' }}
+        >
+          <Icon name="keep" size={14} weight={s.pinned ? 600 : 400} color={s.pinned ? 'var(--tx)' : 'var(--tx3)'} />
+        </button>
+      ) : (
+        s.pinned && <Icon name="keep" size={14} weight={600} color="var(--tx3)" />
+      )}
+      {onArchive && (
+        <button
+          className="row-pin"
+          aria-label="Archive"
+          title="Archive"
+          onClick={(e) => {
+            e.stopPropagation()
+            onArchive()
+          }}
+          style={{ display: 'flex', flexShrink: 0, padding: 2, borderRadius: 5, cursor: 'pointer' }}
+        >
+          <Icon name="archive" size={14} color="var(--tx3)" />
+        </button>
+      )}
+      {onDelete && (
+        <button
+          className="row-pin"
+          aria-label="Delete"
+          title="Delete"
+          onClick={(e) => {
+            e.stopPropagation()
+            onDelete()
+          }}
+          style={{ display: 'flex', flexShrink: 0, padding: 2, borderRadius: 5, cursor: 'pointer' }}
+        >
+          <Icon name="delete" size={14} color="var(--tx3)" />
+        </button>
+      )}
+      {onRestore && (
+        <button
+          aria-label="Restore"
+          title="Move back to Sessions"
+          onClick={(e) => {
+            e.stopPropagation()
+            onRestore()
+          }}
+          style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, height: 20, padding: '0 7px', borderRadius: 5, border: '1px solid var(--line)', fontSize: 11.5, color: 'var(--tx2)', cursor: 'pointer' }}
+        >
+          <Icon name="unarchive" size={13} color="var(--tx3)" />
+          Restore
+        </button>
+      )}
+    </>
+  )
 
   return (
     <div
       role="button"
       tabIndex={0}
       data-session-id={s.id}
-      className="menu-item"
+      className="menu-item session-row"
       onClick={onOpen}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && e.target === e.currentTarget) onOpen?.()
       }}
       style={{
         display: 'grid',
-        gridTemplateColumns: compact ? (hideCost ? SESSION_COLS_COMPACT_NO_COST : SESSION_COLS_COMPACT) : hideCost ? SESSION_COLS_NO_COST : SESSION_COLS,
-        columnGap: 16,
+        gridTemplateColumns: hideCost ? SESSION_COLS_NO_COST : SESSION_COLS,
+        columnGap: 14,
         alignItems: 'center',
-        padding: '10px 28px',
-        minHeight: 60,
+        height: 34,
+        padding: '0 28px',
         background: waiting ? 'var(--wait-bg)' : selected ? 'var(--sel)' : undefined,
         borderBottom: '1px solid var(--line-soft)',
         fontSize: 13,
@@ -62,139 +123,42 @@ export function SessionRow({
         cursor: 'pointer'
       }}
     >
-      <span style={{ position: 'relative', display: 'flex' }}>
-        <Status status={s.status} />
-        {s.unread && (
-          <span
-            aria-label="Not opened since it finished"
-            title="Not opened since it finished"
-            style={{
-              position: 'absolute',
-              top: -3,
-              right: -4,
-              width: 8,
-              height: 8,
-              borderRadius: '50%',
-              background: 'var(--run)',
-              boxShadow: '0 0 0 2px var(--panel)'
-            }}
-          />
-        )}
+      <span style={{ display: 'flex', justifyContent: 'center' }}>
+        <StatusMark s={s} />
       </span>
-      <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-          <span style={{ fontSize: 13.5, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
-            {s.title}
-          </span>
-          {s.tags?.map((t) => <TagChip key={t.name} name={t.name} color={t.color} />)}
-          {s.onPhone && (
-            <Tip label="Remote Control active · on your phone">
-              <Icon name="mobile_friendly" size={15} color="var(--ok)" />
-            </Tip>
-          )}
-          {onPin ? (
-            <button
-              className={`row-pin${s.pinned ? ' on' : ''}`}
-              aria-label={s.pinned ? 'Unpin' : 'Pin to top'}
-              title={s.pinned ? 'Unpin' : 'Pin to top'}
-              aria-pressed={!!s.pinned}
-              onClick={(e) => {
-                e.stopPropagation()
-                onPin()
-              }}
-              style={{ display: 'flex', flexShrink: 0, padding: 2, borderRadius: 5, cursor: 'pointer' }}
-            >
-              <Icon name="keep" size={15} weight={s.pinned ? 600 : 400} color={s.pinned ? 'var(--tx)' : 'var(--tx3)'} />
-            </button>
-          ) : (
-            s.pinned && <Icon name="keep" size={15} weight={600} color="var(--tx3)" />
-          )}
-          {onArchive && (
-            <button
-              className="row-pin"
-              aria-label="Archive"
-              title="Archive"
-              onClick={(e) => {
-                e.stopPropagation()
-                onArchive()
-              }}
-              style={{ display: 'flex', flexShrink: 0, padding: 2, borderRadius: 5, cursor: 'pointer' }}
-            >
-              <Icon name="archive" size={15} color="var(--tx3)" />
-            </button>
-          )}
-          {onDelete && (
-            <button
-              className="row-pin"
-              aria-label="Delete"
-              title="Delete"
-              onClick={(e) => {
-                e.stopPropagation()
-                onDelete()
-              }}
-              style={{ display: 'flex', flexShrink: 0, padding: 2, borderRadius: 5, cursor: 'pointer' }}
-            >
-              <Icon name="delete" size={15} color="var(--tx3)" />
-            </button>
-          )}
-          {onRestore && (
-            <button
-              aria-label="Restore"
-              title="Move back to Sessions"
-              onClick={(e) => {
-                e.stopPropagation()
-                onRestore()
-              }}
-              style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, height: 20, padding: '0 7px', borderRadius: 5, border: '1px solid var(--line)', fontSize: 11.5, color: 'var(--tx2)', cursor: 'pointer' }}
-            >
-              <Icon name="unarchive" size={13} color="var(--tx3)" />
-              Restore
-            </button>
-          )}
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, fontSize: 12, color: SUB_COLOR[s.status] }}>
-          {subIcon && <Icon name={subIcon} size={15} />}
-          <span
-            style={{
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              fontFamily: s.status === 'running' ? "'Geist Mono',monospace" : 'inherit',
-              minWidth: 0
-            }}
-          >
-            {s.sub}
-          </span>
-          {waiting && (
-            <>
-              <span style={{ flex: 1 }} />
-              <span style={{ display: 'flex', gap: 6, flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
-                <PrimaryButton small hint="Y" onClick={onAllow}>
-                  {s.askType === 'question' ? 'Answer' : 'Allow'}
-                </PrimaryButton>
-                <SecondaryButton small hint="↵" onClick={onOpen}>
-                  Open
-                </SecondaryButton>
-              </span>
-            </>
-          )}
-        </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+        <span style={{ fontWeight: s.unread || waiting ? 600 : 500, color: s.unread || waiting || s.status === 'running' ? 'var(--tx)' : 'var(--tx2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{s.title}</span>
+        {s.tags?.length ? <TagList tags={s.tags} /> : null}
+        {s.onPhone && (
+          <Tip label="Remote Control active · on your phone">
+            <Icon name="mobile_friendly" size={14} color="var(--ok)" />
+          </Tip>
+        )}
+        {actions}
       </div>
-      {compact && (
-        <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4, font: "12px/1.2 'Geist Mono',monospace" }}>
-          <span style={{ color: 'var(--tx2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.repo}</span>
-          <span style={{ color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.branch}</span>
-        </div>
-      )}
-      {!compact && <div>{s.jira ? <JiraChip jiraKey={s.jira} /> : <Dash />}</div>}
-      <div>
-        {s.pr ? (
-          <PrChip label={s.pr} url={s.prUrl ?? ''} jiraKey={s.jira} />
-        ) : (
-          <Dash />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, color: 'var(--tx3)' }}>
+        <span title={plainSummary(s.sub)} style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
+          {sub}
+        </span>
+        {waiting && (
+          <>
+            <span style={{ flex: 1 }} />
+            <span style={{ display: 'flex', gap: 6, flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+              <PrimaryButton small onClick={onAllow}>
+                {s.askType === 'question' ? 'Answer' : 'Allow'}
+              </PrimaryButton>
+              <SecondaryButton small onClick={onOpen}>
+                Open
+              </SecondaryButton>
+            </span>
+          </>
         )}
       </div>
-      <div style={{ textAlign: 'right', fontSize: 12, color: 'var(--tx2)', whiteSpace: 'nowrap' }}>{s.time}</div>
+      <span title={s.branch ? `${s.repo} · ${s.branch}` : s.repo} style={{ fontSize: 12.5, color: 'var(--tx2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+        {s.repo}
+      </span>
+      <div style={{ minWidth: 0 }}>{s.pr && <PrChip label={s.pr} url={s.prUrl ?? ''} jiraKey={s.jira} />}</div>
+      <div style={{ textAlign: 'right', fontSize: 12, whiteSpace: 'nowrap', fontWeight: state ? 600 : 400, color: state ? state.color : 'var(--tx2)' }}>{state ? state.text : s.time}</div>
       {!hideCost && <div style={{ textAlign: 'right', font: "12px/1 'Geist Mono',monospace", color: 'var(--tx2)' }}>{s.cost}</div>}
     </div>
   )

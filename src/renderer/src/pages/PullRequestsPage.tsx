@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Tabs } from '@/components/Tabs'
+import { PageHeader } from '@/components/PageHeader'
 import type { MyPullRequests, PullRequestInfo } from '@shared/integrations'
 import { jiraKeyFrom, type SessionIndexItem } from '@shared/sessionIndex'
 import { relativeTime } from '@shared/time'
-import { Icon, JiraKey, OpenButton, PrimaryButton } from '@/components/primitives'
+import { Icon, JiraKey, PrimaryButton } from '@/components/primitives'
 import { CopyLink } from '@/components/CopyLink'
 import { filterPrs, prStatus, sortPrs, type PrFilter, type PrTone } from '@/data/prStatus'
 
@@ -128,7 +130,7 @@ function PrRow({
       tabIndex={first ? 0 : undefined}
       onClick={() => first && onOpenSession(first.id)}
       onKeyDown={(e) => e.key === 'Enter' && first && onOpenSession(first.id)}
-      className={first ? 'menu-item' : undefined}
+      className={first ? 'menu-item hover-row' : 'hover-row'}
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -147,8 +149,12 @@ function PrRow({
           {pr.title}
         </span>
         <StatusChip pr={pr} />
-        <CopyLink url={pr.url} boxed />
-        <OpenButton url={pr.url} />
+        <span className="row-actions" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <CopyLink url={pr.url} />
+          <a href={pr.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="Open on GitHub" aria-label="Open on GitHub" style={{ display: 'flex', color: 'var(--tx3)' }}>
+            <Icon name="open_in_new" size={15} />
+          </a>
+        </span>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 16px', paddingLeft: 27 }}>
         <ChecksCell checks={pr.checks} text={text} color={color} icon={icon} />
@@ -266,9 +272,24 @@ export function PullRequestsPage({
 
   return (
     <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--panel)' }}>
-      <div className="drag" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '22px 28px 4px' }}>
-        <h1 style={{ margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: '-.01em' }}>Pull requests</h1>
-        <span style={{ flex: 1 }} />
+      <PageHeader
+        title="Pull requests"
+        meta={`Open pull requests, drafts included · GitHub${syncedAt ? ` · synced ${relativeTime(syncedAt, now)}` : ''}${includeDraftReviews ? '' : ' · draft review requests hidden'}`}
+        tabs={connected ? <Tabs label="Pull request filter" value={filter} onChange={setFilter} items={FILTERS.map((f) => ({ id: f.id, label: f.label, count: countFor(f.id) }))} /> : undefined}
+      >
+        {connected && (
+          <input
+            aria-label="Search pull requests"
+            placeholder="Search pull requests"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setQuery('')
+              e.stopPropagation()
+            }}
+            style={{ width: 240, height: 26, padding: '0 9px', borderRadius: 6, border: 0, background: 'var(--hover)', color: 'var(--tx)', font: 'inherit', fontSize: 12.5, outline: 'none' }}
+          />
+        )}
         <button
           aria-label={loading ? 'Refreshing' : 'Refresh'}
           aria-busy={loading}
@@ -283,9 +304,8 @@ export function PullRequestsPage({
             alignItems: 'center',
             gap: 6,
             height: 28,
-            padding: '0 10px 0 8px',
+            padding: '0 8px',
             borderRadius: 7,
-            border: '1px solid var(--line)',
             fontSize: 12.5,
             color: loading ? 'var(--tx3)' : 'var(--tx2)',
             cursor: loading ? 'default' : 'pointer'
@@ -297,53 +317,9 @@ export function PullRequestsPage({
             color={loading ? 'var(--run)' : 'var(--tx2)'}
             style={loading ? { animation: 'dcspin .9s linear infinite' } : undefined}
           />
-          {loading ? 'Refreshing…' : 'Refresh'}
         </button>
-      </div>
-      <div style={{ padding: '0 28px 4px', fontSize: 12.5, color: 'var(--tx3)' }}>
-        Open pull requests, drafts included · GitHub
-        {syncedAt ? ` · synced ${relativeTime(syncedAt, now)}` : ''} · checks every {refreshMinutes === 1 ? 'minute' : `${refreshMinutes} minutes`}
-        {includeDraftReviews ? '' : ' · draft review requests hidden'}
-      </div>
-      {connected && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 28px 0' }}>
-          <input
-            aria-label="Search pull requests"
-            placeholder="Search title, repo, branch, #number or Jira key"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setQuery('')
-              e.stopPropagation()
-            }}
-            style={{ width: 340, height: 28, padding: '0 10px', borderRadius: 7, border: '1px solid var(--line)', background: 'transparent', color: 'var(--tx)', font: 'inherit', fontSize: 12.5 }}
-          />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 2, padding: 2, background: 'var(--hover)', borderRadius: 8, fontSize: 12.5, color: 'var(--tx2)' }}>
-            {FILTERS.map((f) => (
-              <button
-                key={f.id}
-                onClick={() => setFilter(f.id)}
-                aria-pressed={filter === f.id}
-                style={{
-                  height: 26,
-                  padding: '0 10px',
-                  borderRadius: 6,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  ...(filter === f.id ? { background: 'var(--panel)', boxShadow: '0 0 0 1px var(--line)', fontWeight: 500, color: 'var(--tx)' } : {})
-                }}
-              >
-                {f.label}
-                <span style={{ color: 'var(--tx3)', fontWeight: 400 }}>{countFor(f.id)}</span>
-              </button>
-            ))}
-          </div>
-          <span style={{ flex: 1 }} />
-          <span style={{ fontSize: 12, color: 'var(--tx3)' }}>Failing and changes requested first, drafts last</span>
-        </div>
-      )}
-      <div style={{ height: 2, margin: '10px 0 0', background: loading ? 'var(--run-bg)' : 'transparent', overflow: 'hidden', position: 'relative' }}>
+      </PageHeader>
+      <div style={{ height: 2, flexShrink: 0, background: loading ? 'var(--run-bg)' : 'transparent', overflow: 'hidden', position: 'relative' }}>
         {loading && <div className="kokpit-progress" />}
       </div>
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto', paddingBottom: 24, opacity: loading && data ? 0.6 : 1, transition: 'opacity .15s' }}>

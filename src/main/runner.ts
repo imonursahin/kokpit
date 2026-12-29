@@ -12,6 +12,7 @@ import {
   type SDKUserMessage
 } from '@anthropic-ai/claude-agent-sdk'
 import { EFFORTS, IMAGE_TYPES, isRunnerMode, type Activity, type AskDecision, type BackgroundTask, type ImageInput, type LiveSession, type PendingAsk, type RunnerEvent, type ModelOption, type RewindResult, type SlashCommandInfo, type StartSession, type TurnSettings } from '../shared/runner'
+import { CHECK_INSTRUCTIONS, isReadOnlyTool } from '../shared/schedules'
 import { memoryDir } from './assistant'
 import { quietDir } from './quietDir'
 
@@ -451,6 +452,9 @@ export class Runner {
     } finally {
       for (const p of l.pending.values()) p.resolve({ behavior: 'deny', message: 'Session ended' })
       l.pending.clear()
+      l.tasks.clear()
+      l.tools.clear()
+      l.info.activity = undefined
       if (this.live.get(l.key) === l) {
         this.publish(l)
         this.live.delete(l.key)
@@ -685,6 +689,36 @@ export class Runner {
     for (let waited = 0; this.live.get(id) === l && waited < 10_000; waited += 100) await new Promise((r) => setTimeout(r, 100))
     if (this.live.get(id) === l) throw new Error('The old Claude process did not stop. Try again in a moment.')
     return this.start({ cwd, prompt: '', resumeId: id, model: model || undefined, effort, mode }, { emptyResume: true })
+  }
+
+  async check(cwd: string, prompt: string, timeoutMs = 120_000): Promise<string> {
+    if (!existsSync(cwd)) throw new Error(`Folder not found: ${cwd}`)
+    const q = query({
+      prompt: `${CHECK_INSTRUCTIONS}\n\n${prompt}`,
+      options: {
+        cwd,
+        model: 'haiku',
+        persistSession: false,
+        maxTurns: 12,
+        settingSources: ['user', 'project', 'local'],
+        pathToClaudeCodeExecutable: this.executable(),
+        permissionMode: 'default',
+        canUseTool: async (toolName, toolInput) => (isReadOnlyTool(toolName) ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: 'A check can only read.' })
+      }
+    })
+    const timer = setTimeout(() => void q.interrupt().catch(() => undefined), timeoutMs)
+    try {
+      let answer = ''
+      for await (const m of q) {
+        if (m.type !== 'result') continue
+        if (m.subtype !== 'success') throw new Error(`The check did not finish (${m.subtype})`)
+        answer = m.result
+      }
+      return answer
+    } finally {
+      clearTimeout(timer)
+      q.close?.()
+    }
   }
 
   async btw(sessionId: unknown, cwd: unknown, question: unknown): Promise<string> {

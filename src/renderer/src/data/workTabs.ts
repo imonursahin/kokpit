@@ -1,11 +1,11 @@
 import type { Page } from '@shared/types'
 
-export type WorkTab = { id: Page; label: string; hint: string }
+export type WorkTab = { id: Page; label: string; hint: string; icon: string; hue: number }
 
 export const WORK_TABS: WorkTab[] = [
-  { id: 'jira', label: 'Jira tasks', hint: '⌘2' },
-  { id: 'prs', label: 'Pull requests', hint: '⌘3' },
-  { id: 'calendar', label: 'Calendar', hint: '⇧⌘C' }
+  { id: 'jira', label: 'Jira tasks', hint: '⌘2', icon: 'task_alt', hue: 255 },
+  { id: 'prs', label: 'Pull requests', hint: '⌘3', icon: 'merge', hue: 150 },
+  { id: 'calendar', label: 'Calendar', hint: '⇧⌘C', icon: 'event', hue: 30 }
 ]
 
 export const WORK_KEY = 'kokpit.workTab'

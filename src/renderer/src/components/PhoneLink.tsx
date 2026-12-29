@@ -37,7 +37,7 @@ export function PhoneLink({ url }: { url: string }) {
 
 export function PhoneBanner({ url, onShow, onBringBack }: { url: string; onShow?: () => void; onBringBack?: () => void }) {
   return (
-    <div style={{ border: '1px solid var(--line)', borderRadius: 12, background: 'var(--panel)', boxShadow: 'var(--shadow)', display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px' }}>
+    <div style={{ border: '1px solid var(--line)', borderRadius: 8, background: 'var(--panel)', boxShadow: 'var(--shadow)', display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px' }}>
       <Icon name="mobile_friendly" size={18} color="var(--ok)" />
       <span style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minWidth: 0, fontSize: 12.5 }}>
         <span style={{ fontWeight: 500 }}>This session is on your phone</span>

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { PageHeader } from '@/components/PageHeader'
+import { Segmented, Tabs } from '@/components/Tabs'
 import type { PluginAction, PluginInfo, PluginInstall, PluginOption, PluginUpdate, PluginUpdates } from '@shared/plugins'
 import { relativeTime } from '@shared/time'
 import { Icon } from '@/components/primitives'
@@ -155,7 +157,7 @@ function Settings({ id }: { id: string }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--tx2)' }}>Settings</span>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14, border: '1px solid var(--line)', borderRadius: 10, padding: 14 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14, border: '1px solid var(--line)', borderRadius: 8, padding: 14 }}>
         {options.map((o) => (
           <label key={o.key} style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             <span style={{ fontSize: 13, fontWeight: 500 }}>
@@ -273,25 +275,7 @@ export function PluginsPage() {
     ['update', 'Update available']
   ]
 
-  const tabs = (
-    <div className="drag" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '18px 28px 0', flexShrink: 0, background: 'var(--panel)' }}>
-      <h1 style={{ margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: '-.01em' }}>Plugins</h1>
-      <span role="tablist" className="no-drag" style={{ display: 'inline-flex', gap: 2, padding: 2, background: 'var(--hover)', borderRadius: 8, fontSize: 12.5 }}>
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            style={{ height: 26, padding: '0 12px', borderRadius: 6, ...(tab === t.id ? { background: 'var(--panel)', boxShadow: '0 0 0 1px var(--line)', fontWeight: 500, color: 'var(--tx)' } : { color: 'var(--tx2)' }) }}
-          >
-            {t.label}
-            {t.id === 'installed' && plugins ? <span style={{ marginLeft: 6, color: 'var(--tx3)' }}>{plugins.length}</span> : null}
-          </button>
-        ))}
-      </span>
-    </div>
-  )
+  const tabs = <PageHeader title="Plugins" tabs={<Tabs label="Plugins" value={tab} onChange={setTab} items={TABS.map((t) => ({ id: t.id, label: t.label, count: t.id === 'installed' && plugins ? plugins.length : null }))} />} />
 
   if (tab !== 'installed')
     return (
@@ -319,16 +303,7 @@ export function PluginsPage() {
             <Icon name="search" size={16} color="var(--tx3)" style={{ position: 'absolute', left: 10, top: 8 }} />
             <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search installed plugins" aria-label="Search installed plugins" style={{ height: 32, width: 260, padding: '0 10px 0 32px', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--panel)', color: 'var(--tx)', fontSize: 13 }} />
           </div>
-          {VIEWS.map(([id, label]) => (
-            <button
-              key={id}
-              onClick={() => setView(id)}
-              aria-pressed={view === id}
-              style={{ height: 28, padding: '0 11px', borderRadius: 14, border: '1px solid var(--line)', fontSize: 12.5, fontWeight: view === id ? 500 : 400, background: view === id ? 'var(--tx)' : 'transparent', color: view === id ? 'var(--panel)' : 'var(--tx2)', cursor: 'pointer' }}
-            >
-              {label} <span style={{ opacity: 0.6 }}>{viewCounts[id]}</span>
-            </button>
-          ))}
+          <Segmented label="Show" value={view} onChange={setView} items={VIEWS.map(([id, label]) => ({ id, label: `${label} ${viewCounts[id]}` }))} />
           <span style={{ flex: 1 }} />
           <span style={{ fontSize: 12, color: updates?.refreshError ? 'var(--err)' : 'var(--tx3)' }}>
             {checking ? 'Checking for updates…' : updates?.refreshError ? `Could not refresh marketplaces: ${updates.refreshError}` : updates ? `checked ${relativeTime(updates.checkedAt, Date.now())}` : ''}
@@ -370,7 +345,7 @@ export function PluginsPage() {
                   setMsg(null)
                   setSelected(p.id)
                 }}
-                style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 14px 12px 18px', border: '1px solid var(--line)', borderRadius: 12, textAlign: 'left', background: 'var(--panel)', overflow: 'hidden', cursor: 'pointer' }}
+                style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 14px 12px 18px', border: '1px solid var(--line)', borderRadius: 8, textAlign: 'left', background: 'var(--panel)', overflow: 'hidden', cursor: 'pointer' }}
               >
                 <span aria-hidden style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 4, background: DOT[s.tone] }} />
                 <span style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
@@ -406,7 +381,7 @@ export function PluginsPage() {
           )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--tx2)' }}>Installed in</span>
-              <div style={{ border: '1px solid var(--line)', borderRadius: 10, overflow: 'hidden' }}>
+              <div style={{ border: '1px solid var(--line)', borderRadius: 8, overflow: 'hidden' }}>
                 {sel.installs.map((i, n) => {
                   const key = `${sel.id}:${i.scope}:${i.projectPath}`
                   const u = updateOf(sel, i)

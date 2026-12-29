@@ -1,7 +1,10 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { SessionStatus, SessionSummary } from '@shared/types'
+import type { SessionSummary } from '@shared/types'
+import { SESSION_TABS, inTab, tabCounts, type SessionTab } from '@/data/sessionTabs'
+import { DEFAULT_SORT, nextSort, sortSessions, type Sort, type SortKey } from '@/data/sessionSort'
 import { SESSION_COLS_NO_COST, SessionRow } from '@/components/SessionRow'
-import { SelectChip } from '@/components/Menu'
+import { POPOVER, SelectChip } from '@/components/Menu'
+import { Tabs } from '@/components/Tabs'
 import { Icon, PrimaryButton, SecondaryButton } from '@/components/primitives'
 import { canDelete, deleteMany, rangeBetween, type DeleteResult } from '@/data/bulkDelete'
 import { dateGroup, matchesSession } from '@/data/sessionGroups'
@@ -12,9 +15,9 @@ import type { SessionTag } from '@shared/settings'
 
 export type LoadState = 'list' | 'loading' | 'empty' | 'error'
 
-type Tab = 'all' | SessionStatus
+type Tab = SessionTab
 
-const kept: { view: 'active' | 'archived'; tab: Tab; tag: string; query: string; showAll: boolean } = { view: 'active', tab: 'all', tag: '', query: '', showAll: false }
+const kept: { view: 'active' | 'archived'; tab: Tab; tag: string; query: string; showAll: boolean; sort: Sort } = { view: 'active', tab: 'all', tag: '', query: '', showAll: false, sort: DEFAULT_SORT }
 
 function BulkTagMenu({ tags, tagOf, ids, onTagOf }: { tags: SessionTag[]; tagOf: Record<string, string[]>; ids: string[]; onTagOf: (next: Record<string, string[]>) => void }) {
   const [open, setOpen] = useState(false)
@@ -37,7 +40,7 @@ function BulkTagMenu({ tags, tagOf, ids, onTagOf }: { tags: SessionTag[]; tagOf:
         <Icon name="expand_more" size={16} color="var(--tx3)" />
       </button>
       {open && (
-        <div role="menu" style={{ position: 'absolute', top: 32, right: 0, minWidth: 220, maxHeight: 320, overflow: 'auto', background: 'var(--panel)', borderRadius: 9, boxShadow: 'var(--pop)', border: '1px solid var(--line)', padding: 4, zIndex: 20 }}>
+        <div role="menu" style={{ position: 'absolute', top: 32, right: 0, minWidth: 220, maxHeight: 320, overflow: 'auto', ...POPOVER, zIndex: 20 }}>
           {!tags.length && <div style={{ padding: '6px 8px', fontSize: 12.5, color: 'var(--tx3)' }}>No tags yet. Add them in Settings, Sessions.</div>}
           {tags.map((t) => {
             const cover = tagCoverage(tagOf, ids, t.id)
@@ -81,13 +84,6 @@ function BulkTagMenu({ tags, tagOf, ids, onTagOf }: { tags: SessionTag[]; tagOf:
   )
 }
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'waiting', label: 'Needs you' },
-  { id: 'running', label: 'Running' },
-  { id: 'error', label: 'Error' },
-  { id: 'done', label: 'Done' }
-]
 
 const SKELETON: [string, string][] = [
   ['58%', '34%'],
@@ -107,26 +103,6 @@ function parseCost(cost: string): number {
 
 function Dot({ color }: { color: string }) {
   return <span style={{ width: 7, height: 7, borderRadius: '50%', background: color }} />
-}
-
-function KeyLegend({ k, label }: { k: string; label: string }) {
-  return (
-    <span style={{ display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
-      <span
-        style={{
-          font: "500 10.5px/1 'Geist Mono',monospace",
-          color: 'var(--tx2)',
-          border: '1px solid var(--line)',
-          borderBottomWidth: 2,
-          borderRadius: 4,
-          padding: '2px 4px'
-        }}
-      >
-        {k}
-      </span>
-      {label}
-    </span>
-  )
 }
 
 function CenterState({ children }: { children: React.ReactNode }) {
@@ -159,18 +135,34 @@ export function movePin(order: string[], id: string, target: string): string[] {
   return next
 }
 
+function SortHeader({ label, k, sort, onSort, right }: { label: string; k: SortKey; sort: Sort; onSort: (s: Sort) => void; right?: boolean }) {
+  const on = sort.key === k
+  return (
+    <button
+      onClick={() => onSort(nextSort(sort, k))}
+      aria-label={`Sort by ${label}`}
+      aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
+      className="sort-head"
+      style={{ display: 'flex', alignItems: 'center', gap: 2, justifyContent: right ? 'flex-end' : 'flex-start', font: 'inherit', color: on ? 'var(--tx)' : 'inherit', cursor: 'pointer', minWidth: 0 }}
+    >
+      {label}
+      <Icon name={sort.dir === 'asc' ? 'arrow_upward' : 'arrow_downward'} size={13} color={on ? 'var(--tx2)' : 'transparent'} />
+    </button>
+  )
+}
+
 function GroupLabel({ children, first }: { children: ReactNode; first?: boolean }) {
   return (
     <div
       style={{
         flexShrink: 0,
-        padding: first ? '12px 28px 6px' : '18px 28px 6px',
-        borderTop: first ? undefined : '1px solid var(--line)',
-        fontSize: 11,
+        padding: '5px 28px',
+        background: 'var(--bg)',
+        borderTop: first ? undefined : '1px solid var(--line-soft)',
+        borderBottom: '1px solid var(--line-soft)',
+        fontSize: 11.5,
         fontWeight: 600,
-        letterSpacing: '.04em',
-        textTransform: 'uppercase',
-        color: 'var(--tx3)'
+        color: 'var(--tx2)'
       }}
     >
       {children}
@@ -252,6 +244,7 @@ export function DeleteDialog({ dialog, picked, titleOf, onConfirm, onClose }: { 
 
 export function SessionsPage({
   sessions,
+  focusId,
   state,
   errorDetail,
   footer,
@@ -276,6 +269,7 @@ export function SessionsPage({
   tagOf?: Record<string, string[]>
   onTagOf?: (next: Record<string, string[]>) => void
   sessions: SessionSummary[]
+  focusId?: string
   state: LoadState
   errorDetail?: string
   footer?: string
@@ -297,15 +291,17 @@ export function SessionsPage({
   const [tab, setTab] = useState<Tab>(kept.tab)
   const [tag, setTag] = useState(kept.tag)
   const [query, setQuery] = useState(kept.query)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(focusId ?? null)
   const filterRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const pendingG = useRef(false)
 
   const [showAll, setShowAll] = useState(kept.showAll)
+  const [sort, setSort] = useState<Sort>(kept.sort)
+  const userSorted = sort.key !== DEFAULT_SORT.key || sort.dir !== DEFAULT_SORT.dir
   useEffect(() => {
-    Object.assign(kept, { view, tab, tag, query, showAll })
-  }, [view, tab, tag, query, showAll])
+    Object.assign(kept, { view, tab, tag, query, showAll, sort })
+  }, [view, tab, tag, query, showAll, sort])
   const scoped = useMemo(() => {
     if (showAll) return sessions
     const since = Date.now() - RECENT_DAYS * 86_400_000
@@ -313,27 +309,24 @@ export function SessionsPage({
   }, [sessions, showAll])
   const olderCount = sessions.length - scoped.length
 
-  const counts = useMemo(() => {
-    const c: Record<Tab, number> = { all: scoped.length, waiting: 0, running: 0, error: 0, done: 0 }
-    for (const s of scoped) c[s.status] += 1
-    return c
-  }, [scoped])
+  const counts = useMemo(() => tabCounts(scoped), [scoped])
 
   const tagNames = useMemo(() => [...new Set(sessions.flatMap((s) => (s.tags ?? []).map((t) => t.name)))].sort((a, b) => a.localeCompare(b)), [sessions])
   const activeTag = tagNames.includes(tag) ? tag : ''
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (view === 'archived') return archivedSessions.filter((s) => matchesSession(s, q))
-    return (q || activeTag ? sessions : scoped)
+    if (view === 'archived') return sortSessions(archivedSessions.filter((s) => matchesSession(s, q)), sort)
+    const filtered = (q || activeTag ? sessions : scoped)
       .filter(
         (s) =>
-          (tab === 'all' || s.status === tab) &&
+          inTab(s, tab) &&
           (!activeTag || !!s.tags?.some((t) => t.name === activeTag)) &&
           matchesSession(s, q)
       )
-      .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (a.pinned && b.pinned ? pinOrder.indexOf(a.id) - pinOrder.indexOf(b.id) : 0))
-  }, [sessions, scoped, tab, activeTag, query, pinOrder, view, archivedSessions])
+    if (userSorted) return sortSessions(filtered, sort)
+    return filtered.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (a.pinned && b.pinned ? pinOrder.indexOf(a.id) - pinOrder.indexOf(b.id) : 0))
+  }, [sessions, scoped, tab, activeTag, query, pinOrder, view, archivedSessions, sort, userSorted])
   const [drag, setDrag] = useState<{ id: string; over?: string } | null>(null)
   const dropPin = (target: string) => {
     if (!drag || drag.id === target || !onReorderPins) return setDrag(null)
@@ -428,167 +421,60 @@ export function SessionsPage({
 
   return (
     <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--panel)' }}>
-      <div className="drag" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '22px 28px 16px' }}>
-        <h1 style={{ margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: '-.01em' }}>Sessions</h1>
-        {isList && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 12.5, color: 'var(--tx2)' }}>
-            {counts.waiting > 0 && (
-              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Dot color="var(--wait)" />
-                {counts.waiting} need you
-              </span>
-            )}
-            {counts.running > 0 && (
-              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Dot color="var(--run)" />
-                {counts.running} running
-              </span>
-            )}
-            {counts.error > 0 && (
-              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Dot color="var(--err)" />
-                {counts.error} failed
-              </span>
-            )}
-          </div>
-        )}
-        {state === 'loading' && <span style={{ fontSize: 12.5, color: 'var(--tx3)' }}>Loading sessions…</span>}
-        <span style={{ flex: 1 }} />
-        <PrimaryButton icon="add" hint="⌘N" onClick={onNew} style={{ padding: '0 10px' }}>
-          New session
-        </PrimaryButton>
-      </div>
-
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          padding: '0 28px 14px',
-          opacity: isList ? 1 : 0.45,
-          pointerEvents: isList ? 'auto' : 'none'
-        }}
-      >
-        <div role="tablist" aria-label="Sessions view" style={{ display: 'flex', alignItems: 'center', gap: 2, padding: 2, background: 'var(--hover)', borderRadius: 8, fontSize: 12.5, color: 'var(--tx2)' }}>
-          {(
-            [
-              ['active', 'Sessions', sessions.length],
-              ['archived', 'Archived', archivedSessions.length]
-            ] as const
-          ).map(([id, label, n]) => (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={view === id}
-              onClick={() => {
-                setView(id)
-                setChecked(new Set())
-              }}
-              style={{ height: 26, padding: '0 10px', borderRadius: 6, display: 'flex', alignItems: 'center', gap: 6, ...(view === id ? { background: 'var(--panel)', boxShadow: '0 0 0 1px var(--line)', fontWeight: 500, color: 'var(--tx)' } : {}) }}
-            >
-              {label}
-              <span style={{ color: 'var(--tx3)', fontWeight: 400 }}>{n}</span>
-            </button>
-          ))}
-        </div>
-        {view === 'active' && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 2,
-            padding: 2,
-            background: 'var(--hover)',
-            borderRadius: 8,
-            fontSize: 12.5,
-            color: 'var(--tx2)'
-          }}
-        >
-          {TABS.map((t) => {
-            const on = tab === t.id
-            const n = counts[t.id]
-            return (
-              <button
-                key={t.id}
-                onClick={() => setTab(t.id)}
-                style={{
-                  height: 26,
-                  padding: '0 10px',
-                  borderRadius: 6,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  ...(on
-                    ? { background: 'var(--panel)', boxShadow: '0 0 0 1px var(--line)', fontWeight: 500, color: 'var(--tx)' }
-                    : {})
-                }}
-              >
-                {t.label}
-                {t.id === 'waiting' && n > 0 ? (
-                  <span
-                    style={{
-                      minWidth: 16,
-                      height: 16,
-                      padding: '0 4px',
-                      borderRadius: 8,
-                      background: 'var(--wait)',
-                      color: '#1C1B19',
-                      fontSize: 10.5,
-                      fontWeight: 600,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center'
-                    }}
-                  >
-                    {n}
-                  </span>
-                ) : (
-                  <span style={{ color: 'var(--tx3)', fontWeight: 400 }}>{n}</span>
-                )}
-              </button>
-            )
-          })}
-        </div>
-        )}
-        {view === 'active' && tagNames.length > 0 && (
-          <SelectChip label="Tag" value={activeTag} onChange={setTag} options={[{ value: '', label: 'Any' }, ...tagNames.map((n) => ({ value: n, label: n }))]} />
-        )}
-        <span style={{ flex: 1 }} />
-        <label
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            width: 220,
-            height: 30,
-            padding: '0 8px',
-            border: '1px solid var(--line)',
-            borderRadius: 7,
-            fontSize: 12.5,
-            color: 'var(--tx3)'
-          }}
-        >
-          <Icon name="filter_list" size={16} />
-          <input
-            ref={filterRef}
-            className="bare"
-            style={{ flex: 1 }}
-            placeholder="Filter by title, repo or branch"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+      <div className="drag" style={{ display: 'flex', alignItems: 'center', gap: 12, height: 52, padding: '0 20px 0 28px', flexShrink: 0, borderBottom: '1px solid var(--line)' }}>
+        <h1 style={{ margin: '0 10px 0 0', fontSize: 15, fontWeight: 600 }}>Sessions</h1>
+        <div className="no-drag" style={{ display: 'flex', alignItems: 'center', alignSelf: 'stretch', gap: 8, flex: 1, minWidth: 0, opacity: isList ? 1 : 0.45, pointerEvents: isList ? 'auto' : 'none' }}>
+          <Tabs
+            label="Sessions"
+            value={view === 'archived' ? 'archived' : tab}
+            onChange={(id) => {
+              if (id === 'archived') {
+                setView('archived')
+              } else {
+                setView('active')
+                setTab(id)
+              }
+              setChecked(new Set())
+            }}
+            items={[
+              ...SESSION_TABS.map((t) => ({ id: t.id as Tab | 'archived', label: t.label, title: t.title, count: counts[t.id], alert: t.id === 'active' && counts.waiting > 0 })),
+              { id: 'archived' as const, label: 'Archived', count: archivedSessions.length, gapBefore: true }
+            ]}
           />
-          <span
+          <span style={{ flex: 1 }} />
+          {view === 'active' && tagNames.length > 0 && (
+            <SelectChip label="Tag" value={activeTag} onChange={setTag} options={[{ value: '', label: 'All tags' }, ...tagNames.map((n) => ({ value: n, label: n }))]} />
+          )}
+          <label
             style={{
-              font: "500 10.5px/1 'Geist Mono',monospace",
-              border: '1px solid var(--line)',
-              borderBottomWidth: 2,
-              borderRadius: 4,
-              padding: '2px 5px'
+              alignSelf: 'center',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              width: 200,
+              height: 24,
+              padding: '0 7px',
+              background: 'var(--hover)',
+              borderRadius: 6,
+              fontSize: 12.5,
+              color: 'var(--tx3)'
             }}
           >
-            /
-          </span>
-        </label>
+            <Icon name="search" size={15} />
+            <input
+              ref={filterRef}
+              className="bare"
+              style={{ flex: 1 }}
+              placeholder="Filter sessions"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+        </div>
+        {state === 'loading' && <span style={{ fontSize: 12.5, color: 'var(--tx3)' }}>Loading…</span>}
+        <PrimaryButton icon="add" onClick={onNew}>
+          New session
+        </PrimaryButton>
       </div>
 
       {isList && onDelete && picked.length > 0 && (
@@ -622,11 +508,11 @@ export function SessionsPage({
           background: 'var(--panel)',
           display: 'grid',
           gridTemplateColumns: SESSION_COLS_NO_COST,
-          columnGap: 16,
-          padding: '8px 28px',
+          columnGap: 14,
+          padding: '6px 28px',
           fontSize: 11.5,
+          fontWeight: 500,
           color: 'var(--tx3)',
-          borderTop: '1px solid var(--line)',
           borderBottom: '1px solid var(--line)'
         }}
       >
@@ -642,16 +528,17 @@ export function SessionsPage({
           />
         )}
         <span />
-        <span>Session</span>
-        <span>Jira</span>
-        <span>PR</span>
-        <span style={{ textAlign: 'right' }}>Activity</span>
+        <SortHeader label="Session" k="title" sort={sort} onSort={setSort} />
+        <span>Last message</span>
+        <SortHeader label="Repo" k="repo" sort={sort} onSort={setSort} />
+        <SortHeader label="PR" k="pr" sort={sort} onSort={setSort} />
+        <SortHeader label="Activity" k="activity" sort={sort} onSort={setSort} right />
       </div>
 
         {isList &&
           rows.map((s, i) => (
             <Fragment key={s.id}>
-              {(i === 0 || labelOf(rows[i - 1] as SessionSummary) !== labelOf(s)) && <GroupLabel first={i === 0}>{labelOf(s)}</GroupLabel>}
+              {!userSorted && (i === 0 || labelOf(rows[i - 1] as SessionSummary) !== labelOf(s)) && <GroupLabel first={i === 0}>{labelOf(s)}</GroupLabel>}
               <div
                 className={`sel-wrap${picked.length ? ' any' : ''}`}
                 draggable={!!s.pinned && !!onReorderPins}
@@ -746,23 +633,12 @@ export function SessionsPage({
           SKELETON.map(([w, w2], i) => (
             <div
               key={i}
-              style={{
-                display: 'grid',
-                gridTemplateColumns: SESSION_COLS_NO_COST,
-                columnGap: 16,
-                alignItems: 'center',
-                padding: '10px 28px',
-                height: 60,
-                borderBottom: '1px solid var(--line-soft)',
-                opacity: 1 - i * 0.1
-              }}
+              style={{ display: 'grid', gridTemplateColumns: SESSION_COLS_NO_COST, columnGap: 14, alignItems: 'center', padding: '0 28px', height: 34, borderBottom: '1px solid var(--line-soft)', opacity: 1 - i * 0.1 }}
             >
-              <span style={{ width: 14, height: 14, borderRadius: '50%', background: 'var(--hover)' }} />
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <span style={{ height: 10, width: w, borderRadius: 4, background: 'var(--hover)' }} />
-                <span style={{ height: 8, width: w2, borderRadius: 4, background: 'var(--hover)' }} />
-              </div>
-              <span style={{ height: 16, width: 62, borderRadius: 4, background: 'var(--hover)' }} />
+              <span style={{ width: 12, height: 12, borderRadius: '50%', background: 'var(--hover)' }} />
+              <span style={{ height: 9, width: w, borderRadius: 4, background: 'var(--hover)' }} />
+              <span style={{ height: 8, width: w2, borderRadius: 4, background: 'var(--hover)' }} />
+              <span style={{ height: 8, width: 60, borderRadius: 4, background: 'var(--hover)' }} />
               <span style={{ height: 8, width: 34, borderRadius: 4, background: 'var(--hover)' }} />
               <span style={{ height: 8, width: 44, borderRadius: 4, background: 'var(--hover)', justifySelf: 'end' }} />
             </div>
@@ -793,10 +669,10 @@ export function SessionsPage({
               files.
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-              <PrimaryButton hint="⌘N" onClick={onNew}>
+              <PrimaryButton onClick={onNew}>
                 New session
               </PrimaryButton>
-              <SecondaryButton hint="⌘2" onClick={onPickJira}>
+              <SecondaryButton onClick={onPickJira}>
                 Pick a Jira task
               </SecondaryButton>
             </div>
@@ -841,7 +717,7 @@ export function SessionsPage({
               </div>
             )}
             <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-              <PrimaryButton hint="⌘R" onClick={onRetry}>
+              <PrimaryButton onClick={onRetry}>
                 Retry
               </PrimaryButton>
               <SecondaryButton onClick={onViewLogs}>View logs</SecondaryButton>
@@ -850,28 +726,23 @@ export function SessionsPage({
         )}
       </div>
 
-      <div
-        style={{
-          height: 36,
-          flexShrink: 0,
-          borderTop: '1px solid var(--line)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 18,
-          padding: '0 28px',
-          fontSize: 12,
-          color: 'var(--tx3)'
-        }}
-      >
-        <KeyLegend k="↑↓" label="Navigate" />
-        <KeyLegend k="↵" label="Open" />
-        <KeyLegend k="Y" label="Allow" />
-        <KeyLegend k="G W" label="Jump to next waiting" />
-        <KeyLegend k="P" label="Pin" />
-        <KeyLegend k="⌫" label="Archive" />
-        <span style={{ flex: 1 }} />
-        {isList && <span>{footer ?? `Today · ${sessions.length} sessions · $${total.toFixed(2)}`}</span>}
-      </div>
+      {isList && (
+        <div
+          style={{
+            height: 32,
+            flexShrink: 0,
+            borderTop: '1px solid var(--line)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            padding: '0 28px',
+            fontSize: 12,
+            color: 'var(--tx3)'
+          }}
+        >
+          {footer ?? `Today · ${sessions.length} sessions · $${total.toFixed(2)}`}
+        </div>
+      )}
       {dialog && (
         <DeleteDialog
           dialog={dialog}

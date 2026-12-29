@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { POPOVER } from './Menu'
 import { Icon } from './primitives'
 import { MAX_TAGS_PER_SESSION, type TagColor } from '@shared/settings'
 
@@ -19,29 +20,49 @@ export function tagHex(color: string): string {
   return TAG_HEX[color as TagColor] ?? TAG_HEX.gray
 }
 
-export function TagChip({ name, color }: { name: string; color: string }) {
+export function TagChip({ name, color, small }: { name: string; color: string; small?: boolean }) {
   const hex = tagHex(color)
   return (
     <span
       style={{
         display: 'inline-flex',
         alignItems: 'center',
-        gap: 5,
-        height: 20,
-        padding: '0 7px',
-        borderRadius: 10,
+        gap: small ? 4 : 5,
+        height: small ? 17 : 20,
+        padding: small ? '0 6px' : '0 7px',
+        borderRadius: small ? 5 : 10,
         flexShrink: 0,
-        fontSize: 11.5,
+        fontSize: small ? 10.5 : 11.5,
         fontWeight: 500,
         whiteSpace: 'nowrap',
         color: hex,
         background: `${hex}1F`,
-        border: `1px solid ${hex}40`
+        border: small ? 'none' : `1px solid ${hex}40`
       }}
     >
-      <span style={{ width: 6, height: 6, borderRadius: '50%', background: hex }} />
+      <span style={{ width: small ? 5 : 6, height: small ? 5 : 6, borderRadius: '50%', background: hex }} />
       {name}
     </span>
+  )
+}
+
+export function splitTags<T>(tags: T[], max: number): { shown: T[]; rest: T[] } {
+  return { shown: tags.slice(0, max), rest: tags.slice(max) }
+}
+
+export function TagList({ tags, max = 1 }: { tags: { name: string; color: string }[]; max?: number }) {
+  const { shown, rest } = splitTags(tags, max)
+  return (
+    <>
+      {shown.map((t) => (
+        <TagChip key={t.name} name={t.name} color={t.color} small />
+      ))}
+      {rest.length > 0 && (
+        <span title={rest.map((t) => t.name).join(', ')} style={{ display: 'inline-flex', alignItems: 'center', height: 17, padding: '0 5px', borderRadius: 5, flexShrink: 0, fontSize: 10.5, fontWeight: 500, color: 'var(--tx3)', background: 'var(--hover)' }}>
+          +{rest.length}
+        </span>
+      )}
+    </>
   )
 }
 
@@ -90,7 +111,7 @@ export function TagPicker({ tags, tagIds, onTags }: { tags: { id: string; name: 
       {open && (
         <>
           <div className="no-drag overlay" onMouseDown={() => setOpen(null)} style={{ position: 'fixed', inset: 0, zIndex: 39 }} />
-          <div role="menu" style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 40, minWidth: 200, maxHeight: 360, overflow: 'auto', padding: 4, background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 10, boxShadow: 'var(--pop)', display: 'flex', flexDirection: 'column' }}>
+          <div role="menu" style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 40, minWidth: 200, maxHeight: 360, overflow: 'auto', ...POPOVER, display: 'flex', flexDirection: 'column' }}>
             {tags.length === 0 && <span style={{ padding: '8px 10px', fontSize: 12.5, color: 'var(--tx3)' }}>No tags yet. Add them in Settings → Sessions.</span>}
             {tags.length > 0 && choices.length === 0 && <span style={{ padding: '8px 10px', fontSize: 12.5, color: 'var(--tx3)' }}>Every tag is already on this session.</span>}
             {choices.map((t) => (

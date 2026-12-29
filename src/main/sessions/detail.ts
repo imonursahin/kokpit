@@ -5,10 +5,11 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import type { SessionIndexItem } from '../../shared/sessionIndex'
-import type { DetailFile, DetailStep, DetailStepKind, DetailTurn, SessionDetailData, SubagentDetail, WorkflowRun, WorkflowStep } from '../../shared/sessionDetail'
+import type { DetailFile, DetailStep, DetailStepKind, DetailTurn, GateAsk, GateHold, SessionDetailData, SubagentDetail, WorkflowRun, WorkflowStep } from '../../shared/sessionDetail'
 import { editAsDiff, isTestPath, lineCount, parseUnifiedDiff } from './diff'
 import { contextTokens, contextWindow, costOf, type Usage } from './pricing'
-import { commandDir, redirectTarget } from '../../shared/shellRedirect'
+import { commandDir, redirectTarget, scriptOf, scriptTargets } from '../../shared/shellRedirect'
+import { homedir } from 'node:os'
 import { gitRoot } from './repo'
 
 const run = promisify(execFile)
@@ -822,12 +823,112 @@ export async function readTaskOutput(item: SessionIndexItem, taskId: string): Pr
   const uid = typeof process.getuid === 'function' ? process.getuid() : 0
   const file = join('/tmp', `claude-${uid}`, basename(dirname(item.file)), item.id, 'tasks', `${taskId}.output`)
   const own = await tail(file)
-  if (own?.text) return { ...own, missing: false }
+  const ownText = own?.text.trim() ?? ''
+  const onlyKilled = ownText === '[killed]'
+  if (ownText && !onlyKilled) return { text: own?.text ?? '', truncated: own?.truncated ?? false, missing: false }
   const command = await backgroundCommand(item.file, taskId).catch(() => '')
   const target = command ? redirectFile(command, item.cwd) : ''
-  const redirected = target ? await tail(target) : null
-  if (redirected) return { ...redirected, missing: false, source: target }
+  const written = target ? '' : command ? await scriptOutputFile(command, item.cwd) : ''
+  const source = target || written
+  const other = source ? await tail(source) : null
+  if (other && (target || other.text)) return { text: onlyKilled ? `${other.text.replace(/\n*$/, '\n')}[killed]\n` : other.text, truncated: other.truncated, missing: false, source }
+  if (onlyKilled && own) return { ...own, missing: false }
   return { text: '', truncated: false, missing: !own }
+}
+
+const MAX_SCRIPT = 256 * 1024
+
+const GATE_RUN_DIR = /\/[^\s"'\\$]*\/\.git\/gate\/runs\/[0-9a-f]{64}/g
+const GATE_RUN_EXACT = /^\/.+\/\.git\/gate\/runs\/[0-9a-f]{64}$/
+const MAX_GATE_DIRS = 40
+const gateDirCache = new Map<string, { size: number; dirs: string[] }>()
+
+async function gateRunDirs(file: string): Promise<string[]> {
+  const st = await stat(file).catch(() => null)
+  if (!st) return []
+  const hit = gateDirCache.get(file)
+  const from = hit && hit.size <= st.size ? hit.size : 0
+  const dirs = from ? [...(hit?.dirs ?? [])] : []
+  if (from < st.size) {
+    const rl = createInterface({ input: createReadStream(file, { encoding: 'utf8', start: from }), crlfDelay: Infinity })
+    for await (const line of rl) {
+      if (!line.includes('/.git/gate/runs/')) continue
+      for (const m of line.matchAll(GATE_RUN_DIR)) {
+        const dir = m[0]
+        if (!GATE_RUN_EXACT.test(dir)) continue
+        const at = dirs.indexOf(dir)
+        if (at >= 0) dirs.splice(at, 1)
+        dirs.push(dir)
+      }
+    }
+  }
+  const kept = dirs.slice(-MAX_GATE_DIRS)
+  gateDirCache.set(file, { size: st.size, dirs: kept })
+  return kept
+}
+
+function gateHold(raw: unknown): GateHold | null {
+  if (!isObj(raw)) return null
+  const id = str(raw['id'])
+  const text = str(raw['text'])
+  if (!id || !text) return null
+  const place = Array.isArray(raw['places']) && typeof raw['places'][0] === 'string' ? raw['places'][0] : str(raw['file'])
+  const kinds = Array.isArray(raw['kinds']) ? raw['kinds'].filter((k): k is string => typeof k === 'string') : []
+  return {
+    id,
+    target: str(raw['target']) || 'finding',
+    text,
+    ...(place ? { place } : {}),
+    ...(str(raw['severity']) ? { severity: str(raw['severity']) } : {}),
+    ...(str(raw['seat']) ? { seat: str(raw['seat']) } : {}),
+    ...(str(raw['consequence']) ? { consequence: str(raw['consequence']) } : {}),
+    kinds
+  }
+}
+
+export async function readGateAsk(item: SessionIndexItem, nowMs: number): Promise<GateAsk | null> {
+  const dirs = await gateRunDirs(item.file)
+  for (const dir of [...dirs].reverse()) {
+    const raw = await readFile(join(dir, 'decision', 'ask.json'), 'utf8').catch(() => '')
+    if (!raw) continue
+    let ask: unknown
+    try {
+      ask = JSON.parse(raw)
+    } catch {
+      continue
+    }
+    if (!isObj(ask) || ask['session_id'] !== item.id) continue
+    const deadline = typeof ask['deadline_ms'] === 'number' ? ask['deadline_ms'] : 0
+    if (deadline <= nowMs) continue
+    if (await stat(join(dir, 'decision', 'result.json')).then(() => true, () => false)) continue
+    const holds = (Array.isArray(ask['holds']) ? ask['holds'] : []).map(gateHold).filter((h): h is GateHold => !!h)
+    if (!holds.length) continue
+    return { runId: str(ask['run_id']), branch: str(ask['branch']), deadline: new Date(deadline).toISOString(), holds }
+  }
+  return null
+}
+
+export async function scriptOutputFile(command: string, cwd: string): Promise<string> {
+  const script = scriptOf(command)
+  if (!script) return ''
+  const dir = commandDir(command) || cwd
+  const at = (p: string) => (p.startsWith('~/') ? join(homedir(), p.slice(2)) : isAbsolute(p) ? p : join(dir, p))
+  const path = at(script)
+  const st = await stat(path).catch(() => null)
+  if (!st?.isFile() || st.size > MAX_SCRIPT) return ''
+  const text = await readFile(path, 'utf8').catch(() => '')
+  let newest = ''
+  let newestAt = -1
+  for (const target of scriptTargets(text)) {
+    const file = at(target)
+    if (!isAbsolute(file)) continue
+    const t = await stat(file).catch(() => null)
+    if (t?.isFile() && t.mtimeMs > newestAt) {
+      newest = file
+      newestAt = t.mtimeMs
+    }
+  }
+  return newest
 }
 
 const TOOL_USE_ID = /^[A-Za-z0-9_-]{1,120}$/

@@ -42,89 +42,52 @@ export function Spinner({ size = 12, width = 2 }: { size?: number; width?: numbe
   )
 }
 
-export function Kbd({ children, style }: { children: ReactNode; style?: CSSProperties }) {
-  return (
-    <span
-      className="key-hint"
-      style={{
-        font: "500 10.5px/1 'Geist Mono',monospace",
-        color: 'var(--tx3)',
-        border: '1px solid var(--line)',
-        borderBottomWidth: 2,
-        borderRadius: 4,
-        padding: '2px 4px',
-        ...style
-      }}
-    >
-      {children}
-    </span>
-  )
-}
-
-export function KeyHint({ children, inverted }: { children: ReactNode; inverted?: boolean }) {
-  return (
-    <span
-      className="key-hint"
-      style={{
-        font: "400 11px/1 'Geist Mono',monospace",
-        ...(inverted ? { opacity: 0.6 } : { color: 'var(--tx3)' })
-      }}
-    >
-      {children}
-    </span>
-  )
-}
-
 type ButtonProps = {
   children: ReactNode
-  hint?: ReactNode
   icon?: string
   onClick?: () => void
   style?: CSSProperties
   small?: boolean
 }
 
-export function PrimaryButton({ children, hint, icon, onClick, style, small }: ButtonProps) {
+export function PrimaryButton({ children, icon, onClick, style, small }: ButtonProps) {
   return (
     <button
       onClick={onClick}
       style={{
         display: 'inline-flex',
         alignItems: 'center',
-        gap: small ? 7 : 8,
-        height: small ? 24 : 32,
-        padding: small ? '0 7px 0 9px' : `0 10px 0 ${icon ? 10 : 12}px`,
-        borderRadius: small ? 6 : 8,
+        gap: 6,
+        height: small ? 22 : 28,
+        padding: small ? '0 8px' : `0 12px 0 ${icon ? 9 : 12}px`,
+        borderRadius: 6,
         background: 'var(--pri)',
         color: 'var(--inv)',
+        boxShadow: '0 .5px 1.5px rgba(0, 0, 0, .2)',
         fontSize: small ? 12 : 13,
         fontWeight: 500,
         whiteSpace: 'nowrap',
         ...style
       }}
     >
-      {icon && <Icon name={icon} size={17} />}
+      {icon && <Icon name={icon} size={16} />}
       {children}
-      {hint && (
-        <span style={{ font: `400 ${small ? 10.5 : 11}px/1 'Geist Mono',monospace`, opacity: 0.6 }}>{hint}</span>
-      )}
     </button>
   )
 }
 
-export function SecondaryButton({ children, hint, icon, onClick, style, small }: ButtonProps) {
+export function SecondaryButton({ children, icon, onClick, style, small }: ButtonProps) {
   return (
     <button
       onClick={onClick}
+      className="mac-btn"
       style={{
         display: 'inline-flex',
         alignItems: 'center',
-        gap: small ? 7 : 8,
-        height: small ? 24 : 32,
-        padding: small ? '0 7px 0 9px' : `0 ${hint ? 10 : 12}px 0 ${icon ? 10 : 12}px`,
-        borderRadius: small ? 6 : 8,
-        background: 'var(--panel)',
-        border: '1px solid var(--line)',
+        gap: 6,
+        height: small ? 22 : 28,
+        padding: small ? '0 8px' : `0 12px 0 ${icon ? 9 : 12}px`,
+        borderRadius: 6,
         color: 'var(--tx)',
         fontSize: small ? 12 : 13,
         fontWeight: 500,
@@ -132,9 +95,8 @@ export function SecondaryButton({ children, hint, icon, onClick, style, small }:
         ...style
       }}
     >
-      {icon && <Icon name={icon} size={17} color="var(--tx2)" />}
+      {icon && <Icon name={icon} size={16} color="var(--tx2)" />}
       {children}
-      {hint && <span style={{ font: `400 ${small ? 10.5 : 11}px/1 'Geist Mono',monospace`, color: 'var(--tx3)' }}>{hint}</span>}
     </button>
   )
 }

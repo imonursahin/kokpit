@@ -1,24 +1,26 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { POPOVER } from '@/components/Menu'
 import { MODE_LABELS, MODES, claudeStillWorking, type Activity, type AskDecision, type BackgroundTask, type ImageInput, type LiveSession, type LiveState, type PendingAsk, type RewindResult, type RunnerMode } from '@shared/runner'
-import type { DetailFile, SessionDetailData, SubagentDetail, WorkflowRun, WorkflowStep } from '@shared/sessionDetail'
+import type { DetailFile, GateAsk, GateHold, SessionDetailData, SubagentDetail, WorkflowRun, WorkflowStep } from '@shared/sessionDetail'
 import type { SessionStatus } from '@shared/types'
 import { relativeTime } from '@shared/time'
 import { ApprovalCard, type ApprovalRequest } from '@/components/ApprovalCard'
 import { QuestionCard } from '@/components/QuestionCard'
 import { DiffFileHeader, type DiffFile } from '@/components/DiffFileHeader'
-import { Icon, KeyHint, Spinner, Tip } from '@/components/primitives'
+import { Icon, Spinner, Tip } from '@/components/primitives'
 import { Status } from '@/components/Status'
 import { Markdown } from '@/components/Markdown'
 import { JiraChip, openJiraIssue, PrChip } from '@/components/LinkChips'
 import { diffSegments, type Segment } from '@/data/diffHighlight'
 import { redirectTarget } from '@shared/shellRedirect'
 import { TagPicker } from '@/components/TagChip'
-import { getDraft, getQueued, setDraft, setQueued, type QueuedMessage } from '@/data/drafts'
+import { delivered, getDraft, getQueued, lastUserUuid, setDraft, setQueued, type QueuedMessage } from '@/data/drafts'
 import type { SessionTag } from '@shared/settings'
-import { StepRow, SubagentOpen, type Step } from '@/components/StepRow'
+import { isPinnedStep, StepRow, SubagentOpen, type Step } from '@/components/StepRow'
 import { SessionIdContext, ToolImages } from '@/components/ToolImages'
+import { phaseName, summarizeWorkflow } from '@/data/workflowSummary'
 import { useSlashCommands } from '@/components/SlashCommands'
-import { Banner } from '@/components/Banner'
+import { Banner, Toast } from '@/components/Banner'
 import { QuickReplies } from '@/components/QuickReplies'
 import { useDismiss } from '@/data/useDismiss'
 import { editorLine, indexOfKey, lineKey } from '@/data/diffKeys'
@@ -50,7 +52,6 @@ import {
 
 const MONO = "'Geist Mono',monospace"
 const CODE: CSSProperties = { font: `12.5px ${MONO}`, background: 'var(--hover)', padding: '1px 5px', borderRadius: 4 }
-const SMALL_KEY: CSSProperties = { font: `400 10.5px/1 ${MONO}`, color: 'var(--tx3)' }
 const PRE: CSSProperties = {
   margin: 0,
   padding: '10px 12px',
@@ -63,9 +64,9 @@ const PRE: CSSProperties = {
   overflowWrap: 'anywhere'
 }
 
-const TABS: { id: RightTab; label: string; key: string; code: string }[] = [
-  { id: 'terminal', label: 'Terminal', key: '⌥1', code: 'Digit1' },
-  { id: 'activity', label: 'Activity', key: '⌥2', code: 'Digit2' }
+const TABS: { id: RightTab; label: string; code: string }[] = [
+  { id: 'terminal', label: 'Terminal', code: 'Digit1' },
+  { id: 'activity', label: 'Activity', code: 'Digit2' }
 ]
 
 const LINE_BG = { '+': 'var(--add-bg)', '-': 'var(--del-bg)', '@': 'var(--hover)', ' ': 'transparent' } as const
@@ -129,7 +130,7 @@ function SessionMenu({ onDelete, restart, phone }: { onDelete?: () => void; rest
         {phone?.active && <span style={{ position: 'absolute', top: 4, right: 4, width: 6, height: 6, borderRadius: '50%', background: 'var(--ok)' }} />}
       </button>
       {open && (
-        <div role="menu" style={{ position: 'absolute', top: 32, right: 0, minWidth: 220, background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 9, boxShadow: 'var(--pop)', padding: 4, zIndex: 30 }}>
+        <div role="menu" style={{ position: 'absolute', top: 32, right: 0, minWidth: 220, ...POPOVER, zIndex: 30 }}>
           {phone && (
             <button
               role="menuitem"
@@ -188,21 +189,24 @@ function SessionMenu({ onDelete, restart, phone }: { onDelete?: () => void; rest
 
 function PanelButton({
   icon,
-  hint,
   primary,
+  disabled,
   onClick,
   children
 }: {
   icon?: string
-  hint?: string
   primary?: boolean
+  disabled?: boolean
   onClick?: () => void
   children: ReactNode
 }) {
   return (
     <button
       onClick={onClick}
+      disabled={disabled}
       style={{
+        opacity: disabled ? 0.45 : 1,
+        cursor: disabled ? 'default' : 'pointer',
         display: 'inline-flex',
         alignItems: 'center',
         gap: primary ? 8 : 7,
@@ -217,7 +221,6 @@ function PanelButton({
     >
       {icon && <Icon name={icon} size={16} color="var(--tx2)" />}
       {children}
-      {hint && <KeyHint inverted={primary}>{hint}</KeyHint>}
     </button>
   )
 }
@@ -357,7 +360,7 @@ function ComposerSettings({ model, effort, mode }: { model: Choice; effort: Choi
         <Icon name="expand_less" size={16} color="var(--tx3)" />
       </button>
       {open && (
-        <div role="menu" style={{ position: 'absolute', right: 0, bottom: 'calc(100% + 8px)', width: 250, maxHeight: 460, overflow: 'auto', zIndex: 40, padding: 6, display: 'flex', flexDirection: 'column', gap: 2, background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 10, boxShadow: 'var(--pop)' }}>
+        <div role="menu" style={{ position: 'absolute', right: 0, bottom: 'calc(100% + 8px)', width: 250, maxHeight: 460, overflow: 'auto', zIndex: 40, display: 'flex', flexDirection: 'column', gap: 2, ...POPOVER }}>
           <ChoiceGroup title="Model" choice={model} open={group === 'model'} onToggle={() => setGroup((g) => (g === 'model' ? null : 'model'))} />
           <ChoiceGroup title={effort.label ?? 'Effort'} choice={effort} open={group === 'effort'} onToggle={() => setGroup((g) => (g === 'effort' ? null : 'effort'))} />
           {mode && <ChoiceGroup title="Mode" choice={mode} open={group === 'mode'} onToggle={() => setGroup((g) => (g === 'mode' ? null : 'mode'))} />}
@@ -462,6 +465,8 @@ function Header({
   diff?: { count: number; add: number; del: number; onClick: () => void }
 }) {
   const chip: CSSProperties = {
+    flexShrink: 0,
+    whiteSpace: 'nowrap',
     display: 'flex',
     alignItems: 'center',
     gap: 6,
@@ -476,66 +481,30 @@ function Header({
       className="drag"
       style={{
         flexShrink: 0,
-        padding: '12px 20px',
+        height: 52,
+        padding: '0 16px 0 20px',
         borderBottom: '1px solid var(--line)',
         background: 'var(--panel)',
         display: 'flex',
-        flexDirection: 'column',
-        gap: 8,
+        alignItems: 'center',
+        gap: 10,
+        minWidth: 0,
         containerType: 'inline-size',
         containerName: 'session-header'
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-        <IconButton icon="arrow_back" label="Back to sessions" onClick={onBack} />
-        <button className="hdr-crumb" onClick={onBack} style={{ fontSize: 13, fontWeight: 600, color: 'var(--tx)' }}>
-          Sessions
-        </button>
-        <span className="hdr-crumb" style={{ color: 'var(--tx3)' }}>/</span>
-        <EditableTitle key={h.title} title={h.title} onRename={onRename} />
-        <Status status={h.status} label />
-        {onTags && <TagPicker tags={tags ?? []} tagIds={tagIds ?? []} onTags={onTags} />}
-        <span style={{ flex: 1 }} />
-        <span style={{ display: 'inline-flex', alignItems: 'center', height: 28, padding: '0 10px', borderRadius: 7, background: 'var(--hover)', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}>
-          {h.context && <ContextMeter used={h.context.used} window={h.context.window} compact={compact} />}
-          {h.elapsed && (
-            <span className="hdr-elapsed" title="Time from the first message to the last one" style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--tx3)', cursor: 'default' }}>
-              {h.context && <HeaderDivider />}
-              {h.elapsed}
-            </span>
-          )}
-          {h.cost && (
-            <span className="hdr-cost" title="Cost of this session so far" style={{ display: 'inline-flex', alignItems: 'center', font: `12px/1 ${MONO}`, color: 'var(--tx2)', cursor: 'default' }}>
-              {(h.context || h.elapsed) && <HeaderDivider />}
-              {h.cost}
-            </span>
-          )}
-        </span>
-        {diff && diff.count > 0 && (
-          <Tip label={`Show diff · ${diff.count} file${diff.count === 1 ? '' : 's'} changed`} side="bottom">
-            <button
-              aria-label="Show diff"
-              onClick={diff.onClick}
-              className="diff-button"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 7, height: 28, padding: '0 10px', borderRadius: 7, background: 'var(--hover)', cursor: 'pointer', flexShrink: 0 }}
-            >
-              <Icon name="difference" size={16} color="var(--tx2)" />
-              <span style={{ font: `12px/1 ${MONO}`, color: 'var(--ok)' }}>+{diff.add}</span>
-              <span style={{ font: `12px/1 ${MONO}`, color: 'var(--err)' }}>−{diff.del}</span>
-            </button>
-          </Tip>
-        )}
-        <span style={{ display: 'flex', alignItems: 'center', gap: 2, paddingLeft: 6, marginLeft: 2, borderLeft: '1px solid var(--line)', flexShrink: 0 }}>
-            <HeaderButton icon={panelOpen ? 'right_panel_close' : 'right_panel_open'} label={panelOpen ? 'Hide panel' : 'Show panel'} color={panelOpen ? 'var(--tx)' : 'var(--tx3)'} onClick={onTogglePanel} />
-            {(onDelete || restart || onPhone) && <SessionMenu onDelete={onDelete} restart={restart} phone={onPhone ? { active: !!phone, onClick: onPhone } : undefined} />}
-        </span>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--tx2)', paddingLeft: 28 }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontFamily: MONO }}>
+      <IconButton icon="arrow_back" label="Back" onClick={onBack} />
+      <EditableTitle key={h.title} title={h.title} onRename={onRename} />
+      <Status status={h.status} label />
+      {onTags && <TagPicker tags={tags ?? []} tagIds={tagIds ?? []} onTags={onTags} />}
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, fontSize: 12, color: 'var(--tx2)' }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, fontFamily: MONO }}>
           <Icon name="folder" size={15} color="var(--tx3)" />
-          {h.repo}
-          <span style={{ color: 'var(--tx3)' }}>/</span>
-          {h.branch}
+          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {h.repo}
+            <span style={{ color: 'var(--tx3)' }}> / </span>
+            {h.branch}
+          </span>
         </span>
         {(linkPlaceholders || h.jira || h.pr) && <span style={{ color: 'var(--line)' }}>|</span>}
         {h.jira ? (
@@ -570,7 +539,41 @@ function Header({
         ) : (
           linkPlaceholders && <span style={{ color: 'var(--tx3)' }}>No PR yet</span>
         )}
-      </div>
+      </span>
+      <span style={{ flex: 1 }} />
+      <span style={{ display: 'inline-flex', alignItems: 'center', height: 28, padding: '0 10px', borderRadius: 7, background: 'var(--hover)', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}>
+        {h.context && <ContextMeter used={h.context.used} window={h.context.window} compact={compact} />}
+        {h.elapsed && (
+          <span className="hdr-elapsed" title="Time from the first message to the last one" style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--tx3)', cursor: 'default' }}>
+            {h.context && <HeaderDivider />}
+            {h.elapsed}
+          </span>
+        )}
+        {h.cost && (
+          <span className="hdr-cost" title="Cost of this session so far" style={{ display: 'inline-flex', alignItems: 'center', font: `12px/1 ${MONO}`, color: 'var(--tx2)', cursor: 'default' }}>
+            {(h.context || h.elapsed) && <HeaderDivider />}
+            {h.cost}
+          </span>
+        )}
+      </span>
+      {diff && diff.count > 0 && (
+        <Tip label={`Show diff · ${diff.count} file${diff.count === 1 ? '' : 's'} changed`} side="bottom">
+          <button
+            aria-label="Show diff"
+            onClick={diff.onClick}
+            className="diff-button"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 7, height: 28, padding: '0 10px', borderRadius: 7, background: 'var(--hover)', cursor: 'pointer', flexShrink: 0 }}
+          >
+            <Icon name="difference" size={16} color="var(--tx2)" />
+            <span style={{ font: `12px/1 ${MONO}`, color: 'var(--ok)' }}>+{diff.add}</span>
+            <span style={{ font: `12px/1 ${MONO}`, color: 'var(--err)' }}>−{diff.del}</span>
+          </button>
+        </Tip>
+      )}
+      <span style={{ display: 'flex', alignItems: 'center', gap: 2, paddingLeft: 6, marginLeft: 2, borderLeft: '1px solid var(--line)', flexShrink: 0 }}>
+          <HeaderButton icon={panelOpen ? 'right_panel_close' : 'right_panel_open'} label={panelOpen ? 'Hide panel' : 'Show panel'} color={panelOpen ? 'var(--tx)' : 'var(--tx3)'} onClick={onTogglePanel} />
+          {(onDelete || restart || onPhone) && <SessionMenu onDelete={onDelete} restart={restart} phone={onPhone ? { active: !!phone, onClick: onPhone } : undefined} />}
+      </span>
     </header>
   )
 }
@@ -624,6 +627,88 @@ export function liveBackground(fromTranscript: BackgroundTask[], live: Backgroun
   return [...shown, ...live.filter((b) => !fromTranscript.some((t) => (b.toolUseId && b.toolUseId === t.id) || (b.taskId && b.taskId === t.taskId)))]
 }
 
+function kindIcon(kind: string): string {
+  return /workflow/i.test(kind) ? 'account_tree' : /agent/i.test(kind) ? 'smart_toy' : 'terminal'
+}
+
+function dockLabel(tasks: BackgroundTask[]): string {
+  const n = tasks.length
+  const all = (re: RegExp) => tasks.every((t) => re.test(t.kind))
+  const noun = all(/workflow/i) ? 'workflow' : all(/agent/i) ? 'agent' : 'background task'
+  return `${n} ${noun}${n === 1 ? '' : 's'} running`
+}
+
+function useWorkflowRun(sessionId: string | null, runId: string | null): { run: WorkflowRun | null; error: string | null } {
+  const [run, setRun] = useState<WorkflowRun | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    setRun(null)
+    setError(null)
+    if (!sessionId || !runId) return
+    let alive = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const load = () => {
+      const api = window.kokpit
+      if (!api) return
+      api
+        .workflowRun(sessionId, runId)
+        .then((r) => {
+          if (!alive) return
+          setRun(r)
+          setError(null)
+        })
+        .catch((err: unknown) => alive && setError(err instanceof Error ? err.message : String(err)))
+        .finally(() => {
+          if (alive) timer = setTimeout(load, 2500)
+        })
+    }
+    load()
+    return () => {
+      alive = false
+      if (timer) clearTimeout(timer)
+    }
+  }, [sessionId, runId])
+  return { run, error }
+}
+
+function StepBar({ steps, height = 4 }: { steps: WorkflowStep[]; height?: number }) {
+  if (!steps.length) return null
+  return (
+    <span aria-hidden style={{ display: 'flex', gap: 2, flex: 1, minWidth: 40 }}>
+      {steps.map((st) => (
+        <span
+          key={st.agentId}
+          className={st.state === 'running' ? 'step-seg-run' : undefined}
+          style={{ flex: 1, height, borderRadius: height, background: st.state === 'error' ? 'var(--err)' : st.state === 'running' ? 'var(--run)' : 'var(--ok)' }}
+        />
+      ))}
+    </span>
+  )
+}
+
+function WorkflowProgress({ runId }: { runId: string }) {
+  const sessionId = useContext(SessionIdContext)
+  const { run } = useWorkflowRun(sessionId ?? null, runId)
+  const sum = summarizeWorkflow(run)
+  if (!run || !sum.total) return null
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingLeft: 32, minWidth: 0, fontSize: 12, color: 'var(--tx3)' }}>
+      <span style={{ display: 'flex', width: 120, flexShrink: 0 }}>
+        <StepBar steps={run.steps} />
+      </span>
+      <span style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+        {sum.done + sum.failed}/{sum.total}
+      </span>
+      {sum.failed > 0 && <span style={{ flexShrink: 0, color: 'var(--err)' }}>{sum.failed} failed</span>}
+      {sum.running.length > 0 && (
+        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <span style={{ color: 'var(--run)' }}>●</span> {sum.running.join(', ')}
+        </span>
+      )}
+    </div>
+  )
+}
+
 function AgentDock({ tasks, onStop }: { tasks: BackgroundTask[]; onStop?: (taskId: string) => Promise<void> }) {
   const [stopping, setStopping] = useState<Set<string>>(() => new Set())
   const [open, setOpen] = useState(true)
@@ -633,69 +718,173 @@ function AgentDock({ tasks, onStop }: { tasks: BackgroundTask[]; onStop?: (taskI
     const t = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(t)
   }, [])
-  const agents = tasks.filter((t) => /agent/i.test(t.kind)).length
-  const label = agents === tasks.length ? `${tasks.length} agent${tasks.length === 1 ? '' : 's'} running` : `${tasks.length} background task${tasks.length === 1 ? '' : 's'} running`
+  const stop = (id: string) => {
+    if (!onStop) return
+    setStopping((cur) => new Set(cur).add(id))
+    onStop(id).catch(() =>
+      setStopping((cur) => {
+        const next = new Set(cur)
+        next.delete(id)
+        return next
+      })
+    )
+  }
   return (
-    <div role="status" aria-live="polite" style={{ border: '1px solid var(--line)', borderRadius: 12, background: 'var(--panel)', overflow: 'hidden', flexShrink: 0 }}>
+    <div role="status" aria-live="polite" style={{ border: '1px solid var(--line)', borderRadius: 8, background: 'var(--panel)', overflow: 'hidden', flexShrink: 0 }}>
       <button
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '10px 14px', fontSize: 13.5, fontWeight: 500, textAlign: 'left', cursor: 'pointer' }}
+        style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '10px 14px', fontSize: 13, fontWeight: 500, textAlign: 'left', cursor: 'pointer', minWidth: 0 }}
       >
-        <Spinner size={14} />
-        <span style={{ flex: 1 }}>{label}</span>
+        <Spinner size={13} />
+        <span style={{ flexShrink: 0 }}>{dockLabel(tasks)}</span>
+        {!open && (
+          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 400, color: 'var(--tx3)' }}>
+            {tasks.map((t) => t.description).join(' · ')}
+          </span>
+        )}
+        <span style={{ flex: 1 }} />
         <Icon name={open ? 'expand_less' : 'expand_more'} size={18} color="var(--tx3)" />
       </button>
       {open &&
-        tasks.map((t) => (
-          <div
-            key={t.id}
-            role={t.ref && openTask ? 'button' : undefined}
-            tabIndex={t.ref && openTask ? 0 : undefined}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && e.target === e.currentTarget && t.ref) openTask?.(t.ref)
-            }}
-            onClick={() => t.ref && openTask?.(t.ref)}
-            className={t.ref && openTask ? 'step-row' : undefined}
-            title={t.ref && openTask ? 'Open' : undefined}
-            style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 14px', borderTop: '1px solid var(--line-soft)', fontSize: 13, minWidth: 0, cursor: t.ref && openTask ? 'pointer' : undefined }}
+        tasks.map((t) => {
+          const clickable = !!(t.ref && openTask)
+          const runId = t.ref?.startsWith('workflow:') ? t.ref.slice(9) : null
+          const busy = !!t.taskId && stopping.has(t.taskId)
+          return (
+            <div
+              key={t.id}
+              role={clickable ? 'button' : undefined}
+              tabIndex={clickable ? 0 : undefined}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target === e.currentTarget && t.ref) openTask?.(t.ref)
+              }}
+              onClick={() => t.ref && openTask?.(t.ref)}
+              className={clickable ? 'step-row hover-row' : 'hover-row'}
+              title={clickable ? 'Open details' : undefined}
+              style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '9px 14px', borderTop: '1px solid var(--line-soft)', fontSize: 13, minWidth: 0, cursor: clickable ? 'pointer' : undefined }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                <span style={{ width: 22, height: 22, borderRadius: 6, background: 'var(--hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <Icon name={kindIcon(t.kind)} size={14} color="var(--tx2)" />
+                </span>
+                <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 }}>{t.description}</span>
+                <span style={{ flexShrink: 0, fontSize: 11.5, color: 'var(--tx3)' }}>{t.kind.toLowerCase()}</span>
+                <span style={{ flex: 1 }} />
+                {t.lastTool && <span style={{ flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', font: `11.5px ${MONO}`, color: 'var(--tx3)' }}>{t.lastTool}</span>}
+                <span style={{ flexShrink: 0, color: 'var(--tx3)', fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>{t.startedAt ? elapsedLabel(now - Date.parse(t.startedAt)) : ''}</span>
+                {onStop && t.taskId && (
+                  <button
+                    aria-label={`Stop ${t.description}`}
+                    title="Stop this task"
+                    disabled={busy}
+                    className={busy ? undefined : 'row-actions'}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      if (t.taskId) stop(t.taskId)
+                    }}
+                    style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, height: 24, padding: '0 8px', border: '1px solid var(--line)', borderRadius: 6, fontSize: 11.5, color: 'var(--tx2)', cursor: 'pointer', opacity: busy ? 0.5 : undefined }}
+                  >
+                    <Icon name="stop" size={13} color="var(--tx3)" />
+                    {busy ? 'Stopping…' : 'Stop'}
+                  </button>
+                )}
+                {clickable && <Icon name="chevron_right" size={16} color="var(--tx3)" />}
+              </div>
+              {runId && <WorkflowProgress runId={runId} />}
+            </div>
+          )
+        })}
+    </div>
+  )
+}
+
+const KIND_LABEL: Record<string, string> = { defer: 'Defer', dispute: 'Dispute', evidence: 'Add evidence', accept: 'Accept', fix: 'Fix' }
+
+export function gateReply(hold: GateHold, kind: string): string {
+  const ref = hold.target === 'finding' ? `finding ${hold.id.replace(/^finding:/, '').slice(0, 12)}` : hold.id.replace(/:.*/, '').toUpperCase() + ' ' + hold.id.replace(/^[^:]*:/, '').slice(0, 12)
+  return `Gate ${ref} ("${hold.text}"): ${kind}. Gerekçe: `
+}
+
+function useGateAsk(sessionId: string | null): GateAsk | null {
+  const [ask, setAsk] = useState<GateAsk | null>(null)
+  useEffect(() => {
+    setAsk(null)
+    const api = window.kokpit
+    if (!sessionId || !api?.gateAsk) return
+    let alive = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const load = () => {
+      api
+        .gateAsk(sessionId)
+        .then((a) => alive && setAsk(a))
+        .catch(() => alive && setAsk(null))
+        .finally(() => {
+          if (alive) timer = setTimeout(load, 8000)
+        })
+    }
+    load()
+    return () => {
+      alive = false
+      if (timer) clearTimeout(timer)
+    }
+  }, [sessionId])
+  return ask
+}
+
+function GateCard({ ask, onReply }: { ask: GateAsk; onReply: (text: string) => void }) {
+  const [index, setIndex] = useState(0)
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(t)
+  }, [])
+  const at = Math.min(index, ask.holds.length - 1)
+  const hold = ask.holds[at]
+  if (!hold) return null
+  const left = Math.max(0, Math.round((Date.parse(ask.deadline) - now) / 60_000))
+  const step = (d: number) => setIndex((at + d + ask.holds.length) % ask.holds.length)
+  return (
+    <div role="region" aria-label="Gate decision" style={{ border: '1px solid var(--line)', borderRadius: 8, background: 'var(--panel)', boxShadow: 'var(--shadow)', flexShrink: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px 0' }}>
+        <span className="tint-tile" style={{ '--h': 75, width: 26, height: 26, borderRadius: 7, display: 'grid', placeItems: 'center', flexShrink: 0 } as CSSProperties}>
+          <Icon name="gavel" size={16} />
+        </span>
+        <span style={{ fontSize: 13, fontWeight: 600 }}>Gate is waiting for you</span>
+        <span style={{ fontSize: 12, color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
+          {[hold.seat?.replace(/^core:/, ''), hold.severity, `${at + 1} of ${ask.holds.length}`].filter(Boolean).join(' · ')}
+        </span>
+        <span style={{ flex: 1 }} />
+        {ask.holds.length > 1 && (
+          <span style={{ display: 'flex', gap: 2 }}>
+            <button aria-label="Previous" className="menu-item" onClick={() => step(-1)} style={{ display: 'flex', padding: 2, borderRadius: 5, cursor: 'pointer' }}>
+              <Icon name="chevron_left" size={18} color="var(--tx3)" />
+            </button>
+            <button aria-label="Next" className="menu-item" onClick={() => step(1)} style={{ display: 'flex', padding: 2, borderRadius: 5, cursor: 'pointer' }}>
+              <Icon name="chevron_right" size={18} color="var(--tx3)" />
+            </button>
+          </span>
+        )}
+        <span style={{ fontSize: 12, color: 'var(--tx3)', whiteSpace: 'nowrap' }}>{left ? `waits ${left} min` : 'ends now'}</span>
+      </div>
+      <div className="selectable" style={{ padding: '8px 14px 0 50px', fontSize: 13, lineHeight: 1.55, color: 'var(--tx)' }}>
+        {hold.text}
+        {hold.place && <span style={{ marginLeft: 8, font: `11.5px ${MONO}`, color: 'var(--tx3)' }}>{hold.place}</span>}
+      </div>
+      {hold.consequence && <div style={{ padding: '4px 14px 0 50px', fontSize: 12, color: 'var(--tx3)' }}>{hold.consequence}</div>}
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: '10px 14px 12px 50px' }}>
+        {hold.kinds.map((k, i) => (
+          <button
+            key={k}
+            onClick={() => onReply(gateReply(hold, k))}
+            style={{ height: 30, padding: '0 12px', borderRadius: 7, fontSize: 12.5, fontWeight: 500, cursor: 'pointer', ...(i === 0 ? { background: 'var(--pri)', color: 'var(--inv)' } : { border: '1px solid var(--line)', color: 'var(--tx)' }) }}
           >
-            <span style={{ width: 22, height: 22, borderRadius: '50%', background: 'var(--hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-              <Icon name={/agent/i.test(t.kind) ? 'smart_toy' : 'terminal'} size={14} color="var(--tx3)" />
-            </span>
-            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.description}</span>
-            <span style={{ flexShrink: 0, font: `11.5px ${MONO}`, color: 'var(--run)' }}>{t.kind}</span>
-            <span style={{ flex: 1 }} />
-            <span style={{ flexShrink: 0, color: 'var(--tx3)', fontVariantNumeric: 'tabular-nums' }}>
-              {t.startedAt ? elapsedLabel(now - Date.parse(t.startedAt)) : ''}
-              {t.lastTool ? ` · ${t.lastTool}` : ''}
-            </span>
-            {onStop && t.taskId && (
-              <button
-                aria-label={`Stop ${t.description}`}
-                title="Stop this task"
-                disabled={stopping.has(t.taskId)}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  const id = t.taskId
-                  if (!id) return
-                  setStopping((cur) => new Set(cur).add(id))
-                  onStop(id).catch(() =>
-                    setStopping((cur) => {
-                      const next = new Set(cur)
-                      next.delete(id)
-                      return next
-                    })
-                  )
-                }}
-                style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, height: 24, padding: '0 8px', border: '1px solid var(--line)', borderRadius: 6, fontSize: 11.5, color: 'var(--tx2)', cursor: 'pointer', opacity: stopping.has(t.taskId) ? 0.5 : 1 }}
-              >
-                <Icon name="stop" size={13} color="var(--tx3)" />
-                {stopping.has(t.taskId) ? 'Stopping…' : 'Stop'}
-              </button>
-            )}
-          </div>
+            {KIND_LABEL[k] ?? k}
+          </button>
         ))}
+        <span style={{ flex: 1 }} />
+        <span style={{ fontSize: 12, color: 'var(--tx3)' }}>A button fills the message box. Add the reason and send it to Claude.</span>
+      </div>
     </div>
   )
 }
@@ -764,11 +953,57 @@ function WorkingRow({ since, label, detail }: { since?: string; label: string; d
   )
 }
 
-function SubagentModal({ sessionId, agentId, onClose }: { sessionId: string; agentId: string; onClose: () => void }) {
+const WorkOpenDefault = createContext(false)
+
+function TaskCard({ items }: { items: Rich[] }) {
+  const [open, setOpen] = useState(false)
+  const main = items[items.length - 1] ?? []
+  const plain = richToText(main)
+  const long = items.length > 1 || plain.length > 420 || plain.split('\n').length > 6
+  const shown = open ? items : [main]
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 14px', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--bg)', flexShrink: 0 }}>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: 'var(--tx3)' }}>
+        <Icon name="assignment" size={15} color="var(--tx3)" />
+        Task
+        {items.length > 1 && <span style={{ fontWeight: 400 }}>· {items.length} messages</span>}
+      </span>
+      {shown.map((text, i) => (
+        <div
+          key={i}
+          className="selectable"
+          style={{
+            fontSize: 13,
+            lineHeight: 1.55,
+            color: 'var(--tx2)',
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere',
+            ...(i > 0 ? { paddingTop: 8, borderTop: '1px solid var(--line-soft)' } : {}),
+            ...(long && !open ? { display: '-webkit-box', WebkitLineClamp: 5, WebkitBoxOrient: 'vertical', overflow: 'hidden' } : {})
+          }}
+        >
+          <RichText parts={text} />
+        </div>
+      ))}
+      {long && (
+        <button onClick={() => setOpen((v) => !v)} style={{ alignSelf: 'flex-start', display: 'flex', alignItems: 'center', gap: 4, fontSize: 12.5, fontWeight: 500, color: 'var(--tx2)', cursor: 'pointer' }}>
+          {open ? 'Show less' : 'Show full task'}
+          <Icon name={open ? 'expand_less' : 'expand_more'} size={16} color="var(--tx3)" />
+        </button>
+      )}
+    </div>
+  )
+}
+
+function SubagentModal({ sessionId, agentId, onBack, onClose }: { sessionId: string; agentId: string; onBack?: () => void; onClose: () => void }) {
   const [detail, setDetail] = useState<SubagentDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [now, setNow] = useState(() => Date.now())
   const bodyRef = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
+  const [runId, stepId] = agentId.includes('/') ? agentId.split('/') : [null, null]
+  const { run } = useWorkflowRun(runId ? sessionId : null, runId)
+  const step = run?.steps.find((s) => s.agentId === stepId)
 
   useEffect(() => {
     let alive = true
@@ -798,14 +1033,18 @@ function SubagentModal({ sessionId, agentId, onClose }: { sessionId: string; age
   }, [sessionId, agentId])
 
   useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000)
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.stopPropagation()
-      onClose()
+      ;(onBack ?? onClose)()
     }
     window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+    return () => {
+      window.clearInterval(t)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [onBack, onClose])
 
   const view = useMemo(() => (detail ? toDetailView(detail, Date.now()) : null), [detail])
   useEffect(() => {
@@ -813,7 +1052,20 @@ function SubagentModal({ sessionId, agentId, onClose }: { sessionId: string; age
     if (el && pinned.current) el.scrollTop = el.scrollHeight
   }, [view])
 
-  const running = detail ? !detail.agent.finished : false
+  const running = step ? step.state === 'running' : detail ? !detail.agent.finished : false
+  const failed = step?.state === 'error'
+  const turns = view?.turns ?? []
+  const firstReply = turns.findIndex(
+    (t) => t.kind === 'ask' || (t.kind === 'claude' && !!(t.parts?.length || t.steps.length || t.output || t.markdown || t.blocks?.length))
+  )
+  const leadEnd = firstReply === -1 ? turns.length : firstReply
+  const inTask = (t: Turn, i: number) => i < leadEnd && (t.kind === 'user' || (t.kind === 'earlier' && !!t.tone))
+  const taskItems = turns.flatMap((t, i): Rich[] => (!inTask(t, i) ? [] : t.kind === 'user' ? [t.text] : t.kind === 'earlier' ? [[t.text]] : []))
+  const rest = turns.filter((t, i) => !inTask(t, i))
+  const steps = turns.reduce((n, t) => n + (t.kind === 'claude' ? (t.parts?.length ? t.parts.flatMap((p) => (p.kind === 'steps' ? p.steps : [])).length : t.steps.length) : 0), 0)
+  const took = step?.startedAt ? elapsedLabel((step.endedAt ? Date.parse(step.endedAt) : now) - Date.parse(step.startedAt)) : ''
+  const sub = [step ? phaseName(step.phase) : detail?.agent.type, steps ? plural(steps, 'step') : '', took].filter(Boolean).join(' · ')
+
   return (
     <div
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
@@ -824,23 +1076,31 @@ function SubagentModal({ sessionId, agentId, onClose }: { sessionId: string; age
         role="dialog"
         aria-modal
         aria-label="Subagent"
-        style={{ width: 820, maxWidth: '100%', height: '82vh', display: 'flex', flexDirection: 'column', background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 14, boxShadow: 'var(--pop)', overflow: 'hidden' }}
+        style={{ width: 860, maxWidth: '100%', height: '84vh', display: 'flex', flexDirection: 'column', background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 14, boxShadow: 'var(--pop)', overflow: 'hidden' }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 18px', borderBottom: '1px solid var(--line)' }}>
-          <Icon name="smart_toy" size={20} color="var(--tx2)" />
-          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
-            <span style={{ fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {detail?.agent.description || 'Subagent'}
-            </span>
-            <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{detail ? `${detail.agent.type} · ${detail.header.cost}` : 'Loading…'}</span>
-          </div>
-          {detail && (
-            <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: running ? 'var(--run)' : 'var(--ok)' }}>
-              {running ? <Spinner size={11} /> : <Icon name="check_circle" size={16} color="var(--ok)" />}
-              {running ? 'Running' : 'Done'}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 18px', borderBottom: '1px solid var(--line)' }}>
+          {onBack ? (
+            <button onClick={onBack} aria-label="Back to workflow run" title="Back to workflow run" className="menu-item" style={{ width: 30, height: 30, borderRadius: 8, display: 'grid', placeItems: 'center', flexShrink: 0, cursor: 'pointer' }}>
+              <Icon name="arrow_back" size={18} color="var(--tx2)" />
+            </button>
+          ) : (
+            <span style={{ width: 30, height: 30, borderRadius: 8, background: 'var(--hover)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+              <Icon name="smart_toy" size={17} color="var(--tx2)" />
             </span>
           )}
-          <button onClick={onClose} aria-label="Close" style={{ display: 'flex', padding: 4, borderRadius: 6, cursor: 'pointer' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
+            <span style={{ fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {step?.label || detail?.agent.description || 'Subagent'}
+            </span>
+            <span style={{ fontSize: 12, color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontVariantNumeric: 'tabular-nums' }}>{detail || step ? sub : 'Loading…'}</span>
+          </div>
+          {(detail || step) && (
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 500, color: running ? 'var(--run)' : failed ? 'var(--err)' : 'var(--ok)' }}>
+              {running ? <Spinner size={11} /> : <Icon name={failed ? 'error' : 'check_circle'} size={16} color={failed ? 'var(--err)' : 'var(--ok)'} />}
+              {running ? 'Running' : failed ? 'Failed' : 'Done'}
+            </span>
+          )}
+          <button onClick={onClose} aria-label="Close" className="menu-item" style={{ display: 'flex', padding: 4, borderRadius: 6, cursor: 'pointer' }}>
             <Icon name="close" size={18} color="var(--tx2)" />
           </button>
         </div>
@@ -850,7 +1110,7 @@ function SubagentModal({ sessionId, agentId, onClose }: { sessionId: string; age
             const el = e.currentTarget
             pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
           }}
-          style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: '20px 28px', display: 'flex', flexDirection: 'column', gap: 20 }}
+          style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: '18px 24px 22px', display: 'flex', flexDirection: 'column', gap: 18 }}
         >
           {error && <span style={{ fontSize: 12.5, color: 'var(--err)' }}>{error}</span>}
           {!view && !error && (
@@ -858,8 +1118,14 @@ function SubagentModal({ sessionId, agentId, onClose }: { sessionId: string; age
               <Spinner size={11} /> Loading…
             </span>
           )}
-          {view?.turns.map((t, i) => <TurnView key={i} turn={t} />)}
-          {running && <WorkingRow since={detail?.activeSince} {...activityLabel(undefined, lastRunningStep(view?.turns ?? []))} />}
+          {taskItems.length > 0 && <TaskCard items={taskItems} />}
+          <WorkOpenDefault.Provider value>
+            {rest.map((t, i) => (
+              <TurnView key={i} turn={t} />
+            ))}
+          </WorkOpenDefault.Provider>
+          {view && !rest.length && running && <span style={{ fontSize: 12.5, color: 'var(--tx3)' }}>No activity yet.</span>}
+          {running && <WorkingRow since={detail?.activeSince} {...activityLabel(undefined, lastRunningStep(turns))} />}
         </div>
       </div>
     </div>
@@ -1004,33 +1270,8 @@ function ShellOutputModal({ sessionId, taskId, command, onClose }: { sessionId: 
 }
 
 function WorkflowModal({ sessionId, runId, onOpenStep, onClose }: { sessionId: string; runId: string; onOpenStep: (ref: string) => void; onClose: () => void }) {
-  const [run, setRun] = useState<WorkflowRun | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const { run, error } = useWorkflowRun(sessionId, runId)
   const [now, setNow] = useState(() => Date.now())
-
-  useEffect(() => {
-    let alive = true
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const load = () => {
-      window.kokpit
-        ?.workflowRun(sessionId, runId)
-        .then((r) => {
-          if (!alive) return
-          setRun(r)
-          setError(null)
-          setNow(Date.now())
-        })
-        .catch((err: unknown) => alive && setError(err instanceof Error ? err.message : String(err)))
-        .finally(() => {
-          if (alive) timer = setTimeout(load, 2500)
-        })
-    }
-    load()
-    return () => {
-      alive = false
-      if (timer) clearTimeout(timer)
-    }
-  }, [sessionId, runId])
 
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 1000)
@@ -1046,21 +1287,14 @@ function WorkflowModal({ sessionId, runId, onOpenStep, onClose }: { sessionId: s
     }
   }, [onClose])
 
-  const phases = useMemo(() => {
-    const out: { phase: string; steps: WorkflowStep[] }[] = []
-    for (const st of run?.steps ?? []) {
-      const last = out[out.length - 1]
-      if (last && last.phase === st.phase) last.steps.push(st)
-      else out.push({ phase: st.phase, steps: [st] })
-    }
-    return out
-  }, [run])
-  const running = run?.steps.some((st) => st.state === 'running') ?? false
-  const failed = run?.steps.filter((st) => st.state === 'error').length ?? 0
+  const sum = useMemo(() => summarizeWorkflow(run), [run])
+  const running = sum.running.length > 0
   const first = run?.steps.find((st) => st.startedAt)?.startedAt
   const lastEnd = run?.steps.reduce((m, st) => (st.endedAt && st.endedAt > m ? st.endedAt : m), '') ?? ''
   const total = first ? (running ? now : Date.parse(lastEnd || first)) - Date.parse(first) : 0
   const took = (st: WorkflowStep) => (st.startedAt ? elapsedLabel((st.endedAt ? Date.parse(st.endedAt) : now) - Date.parse(st.startedAt)) : '')
+  const stateIcon = (state: WorkflowStep['state'], size = 16) =>
+    state === 'running' ? <Spinner size={size - 5} width={1.75} /> : <Icon name={state === 'error' ? 'error' : 'check_circle'} size={size} color={state === 'error' ? 'var(--err)' : 'var(--ok)'} />
 
   return (
     <div
@@ -1074,26 +1308,35 @@ function WorkflowModal({ sessionId, runId, onOpenStep, onClose }: { sessionId: s
         aria-label="Workflow run"
         style={{ width: 720, maxWidth: '100%', maxHeight: '82vh', display: 'flex', flexDirection: 'column', background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 14, boxShadow: 'var(--pop)', overflow: 'hidden' }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 18px', borderBottom: '1px solid var(--line)' }}>
-          <Icon name="account_tree" size={20} color="var(--tx2)" />
-          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
-            <span style={{ fontSize: 14, fontWeight: 600 }}>Workflow run</span>
-            <span style={{ fontSize: 12, color: 'var(--tx3)', fontFamily: "'Geist Mono',monospace" }}>
-              {runId}
-              {run ? ` · ${run.steps.length} steps · ${elapsedLabel(total)}` : ''}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '14px 18px', borderBottom: '1px solid var(--line)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{ width: 30, height: 30, borderRadius: 8, background: 'var(--hover)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+              <Icon name="account_tree" size={17} color="var(--tx2)" />
             </span>
+            <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
+              <span style={{ fontSize: 14, fontWeight: 600 }}>Workflow run</span>
+              <span style={{ fontSize: 12, color: 'var(--tx3)', fontFamily: MONO, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{runId}</span>
+            </div>
+            {run && (
+              <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 500, color: running ? 'var(--run)' : sum.failed ? 'var(--err)' : 'var(--ok)' }}>
+                {stateIcon(running ? 'running' : sum.failed ? 'error' : 'done', 15)}
+                {running ? 'Running' : sum.failed ? `${sum.failed} failed` : 'Done'}
+              </span>
+            )}
+            <button onClick={onClose} aria-label="Close" className="menu-item" style={{ display: 'flex', padding: 4, borderRadius: 6, cursor: 'pointer' }}>
+              <Icon name="close" size={18} color="var(--tx2)" />
+            </button>
           </div>
-          {run && (
-            <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: running ? 'var(--run)' : failed ? 'var(--err)' : 'var(--ok)' }}>
-              {running ? <Spinner size={11} /> : <Icon name={failed ? 'error' : 'check_circle'} size={16} color={failed ? 'var(--err)' : 'var(--ok)'} />}
-              {running ? 'Running' : failed ? `${failed} failed` : 'Done'}
-            </span>
+          {run && sum.total > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 12, color: 'var(--tx3)' }}>
+              <StepBar steps={run.steps} height={5} />
+              <span style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                {sum.done + sum.failed} of {sum.total} steps · {elapsedLabel(total)}
+              </span>
+            </div>
           )}
-          <button onClick={onClose} aria-label="Close" style={{ display: 'flex', padding: 4, borderRadius: 6, cursor: 'pointer' }}>
-            <Icon name="close" size={18} color="var(--tx2)" />
-          </button>
         </div>
-        <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: '8px 18px 18px' }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: '6px 18px 16px' }}>
           {error && <div style={{ padding: '10px 0', fontSize: 12.5, color: 'var(--err)' }}>{error}</div>}
           {!run && !error && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 0', fontSize: 12.5, color: 'var(--tx3)' }}>
@@ -1101,29 +1344,42 @@ function WorkflowModal({ sessionId, runId, onOpenStep, onClose }: { sessionId: s
             </div>
           )}
           {run && !run.steps.length && <div style={{ padding: '10px 0', fontSize: 12.5, color: 'var(--tx3)' }}>No steps have started yet.</div>}
-          {phases.map((ph, i) => (
-            <div key={`${ph.phase}-${i}`} style={{ display: 'flex', flexDirection: 'column' }}>
-              <div style={{ padding: '14px 0 6px', fontSize: 11, fontWeight: 600, letterSpacing: '.04em', textTransform: 'uppercase', color: 'var(--tx3)' }}>{ph.phase || 'Steps'}</div>
-              {ph.steps.map((st) => (
-                <button
-                  key={st.agentId}
-                  className="menu-item"
-                  onClick={() => onOpenStep(`${runId}/${st.agentId}`)}
-                  title="Open this step"
-                  style={{ display: 'flex', alignItems: 'center', gap: 10, height: 32, padding: '0 8px', margin: '0 -8px', borderRadius: 6, fontSize: 13, textAlign: 'left', cursor: 'pointer' }}
-                >
-                  <span style={{ width: 16, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
-                    {st.state === 'running' ? (
-                      <Spinner size={11} width={1.75} />
-                    ) : (
-                      <Icon name={st.state === 'error' ? 'error' : 'check_circle'} size={16} color={st.state === 'error' ? 'var(--err)' : 'var(--ok)'} />
-                    )}
-                  </span>
-                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: st.state === 'running' ? 'var(--run)' : 'var(--tx)' }}>{st.label}</span>
-                  <span style={{ flexShrink: 0, fontSize: 12, color: 'var(--tx3)', fontVariantNumeric: 'tabular-nums' }}>{took(st)}</span>
-                  <Icon name="chevron_right" size={16} color="var(--tx3)" />
-                </button>
-              ))}
+          {sum.phases.map((ph, i) => (
+            <div key={`${ph.name}-${i}`} style={{ display: 'flex', flexDirection: 'column' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '14px 0 6px', fontSize: 12.5, fontWeight: 600, color: 'var(--tx2)' }}>
+                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ph.name}</span>
+                <span style={{ fontWeight: 400, fontSize: 12, color: 'var(--tx3)', fontVariantNumeric: 'tabular-nums' }}>
+                  {ph.done}/{ph.steps.length}
+                </span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', borderLeft: '1px solid var(--line)', marginLeft: 7, paddingLeft: 10 }}>
+                {ph.steps.map((st) => (
+                  <button
+                    key={st.agentId}
+                    className="menu-item"
+                    onClick={() => onOpenStep(`${runId}/${st.agentId}`)}
+                    title="Open this step"
+                    style={{ display: 'flex', alignItems: 'center', gap: 10, height: 32, padding: '0 8px', borderRadius: 6, fontSize: 13, textAlign: 'left', cursor: 'pointer' }}
+                  >
+                    <span style={{ width: 16, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>{stateIcon(st.state)}</span>
+                    <span
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        color: st.state === 'error' ? 'var(--err)' : 'var(--tx)',
+                        fontWeight: st.state === 'running' ? 500 : 400
+                      }}
+                    >
+                      {st.label}
+                    </span>
+                    <span style={{ flexShrink: 0, fontSize: 12, color: st.state === 'running' ? 'var(--run)' : 'var(--tx3)', fontVariantNumeric: 'tabular-nums' }}>{took(st)}</span>
+                    <Icon name="chevron_right" size={16} color="var(--tx3)" />
+                  </button>
+                ))}
+              </div>
             </div>
           ))}
         </div>
@@ -1305,31 +1561,29 @@ export function approvalRequest(p: PendingAsk, cwd: string): ApprovalRequest {
 export const runsInBackground = (st: Step) => st.state === 'running' && (st.meta === 'in background' || !!st.agent)
 
 function WorkBlock({ parts }: { parts: TurnPart[] }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(useContext(WorkOpenDefault))
   const steps = parts.flatMap((p) => (p.kind === 'steps' ? p.steps : []))
   const thoughts = parts.filter((p) => p.kind === 'thinking').length
   const errors = steps.filter((st) => st.state === 'error').length
-  const running = steps.filter((st) => st.state === 'running' && !runsInBackground(st))
+  const running = steps.filter((st) => (st.state === 'running' && !runsInBackground(st)) || isPinnedStep(st))
   const summary = [steps.length ? plural(steps.length, 'step') : '', thoughts && !steps.length ? 'thinking' : '']
     .filter(Boolean)
     .join(' · ')
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', border: '1px solid var(--line-soft)', borderRadius: 10, background: 'var(--hover)', padding: '2px 12px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column' }}>
       <button
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         className="step-row"
-        style={{ display: 'flex', alignItems: 'center', gap: 8, height: 32, padding: '0 8px', margin: '0 -8px', borderRadius: 6, fontSize: 12.5, color: 'var(--tx3)', textAlign: 'left', cursor: 'pointer' }}
+        style={{ display: 'flex', alignItems: 'center', alignSelf: 'flex-start', gap: 6, height: 26, padding: '0 8px', margin: '0 -8px', borderRadius: 6, fontSize: 12.5, color: 'var(--tx3)', textAlign: 'left', cursor: 'pointer' }}
       >
-        <Icon name={running.length ? 'progress_activity' : 'construction'} size={16} color={running.length ? 'var(--run)' : 'var(--tx3)'} />
-        <span style={{ fontWeight: 500, color: 'var(--tx2)' }}>Work</span>
+        <Icon name={running.some((st) => st.state === 'running') ? 'progress_activity' : 'construction'} size={15} color={running.some((st) => st.state === 'running') ? 'var(--run)' : 'var(--tx3)'} />
         {summary && <span>{summary}</span>}
         {errors > 0 && <span style={{ color: 'var(--err)' }}>· {errors} failed</span>}
-        <span style={{ flex: 1 }} />
-        <Icon name={open ? 'expand_less' : 'expand_more'} size={18} color="var(--tx3)" />
+        <Icon name={open ? 'expand_less' : 'chevron_right'} size={16} color="var(--tx3)" />
       </button>
       {open ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '2px 0 8px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, margin: '2px 0 4px 7px', padding: '2px 0 4px 12px', borderLeft: '1px solid var(--line)' }}>
           {parts.map((p, i) =>
             p.kind === 'steps' ? (
               <div key={i} style={{ display: 'flex', flexDirection: 'column' }}>
@@ -1404,7 +1658,7 @@ function TurnView({ turn, onLoadEarlier }: { turn: Turn; onLoadEarlier?: () => v
         <Banner tone="error">{turn.text}</Banner>
       </div>
     ) : (
-      <div className="selectable" style={{ alignSelf: 'flex-start', display: 'flex', alignItems: 'flex-start', gap: 8, padding: '8px 12px', border: '1px solid var(--line)', borderRadius: 10, fontSize: 12.5, lineHeight: 1.5, color: 'var(--tx2)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', flexShrink: 0 }}>
+      <div className="selectable" style={{ alignSelf: 'flex-start', display: 'flex', alignItems: 'flex-start', gap: 8, padding: '8px 12px', border: '1px solid var(--line)', borderRadius: 8, fontSize: 12.5, lineHeight: 1.5, color: 'var(--tx2)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', flexShrink: 0 }}>
         <Icon name="info" size={16} color="var(--tx3)" />
         <span>{turn.text}</span>
       </div>
@@ -1481,8 +1735,7 @@ function TurnView({ turn, onLoadEarlier }: { turn: Turn; onLoadEarlier?: () => v
     )
   const m = turn.meta
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flexShrink: 0 }}>
-      {turn.name && <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--tx2)' }}>Claude</div>}
+    <div className="turn" style={{ display: 'flex', flexDirection: 'column', gap: 8, flexShrink: 0 }}>
       {turn.parts?.length ? (
         <OrderedParts parts={turn.parts} />
       ) : (
@@ -1536,7 +1789,7 @@ function TurnView({ turn, onLoadEarlier }: { turn: Turn; onLoadEarlier?: () => v
         )
       )}
       {m && (
-        <div style={{ display: 'flex', gap: 8, fontSize: 11.5, color: 'var(--tx3)' }}>
+        <div className="turn-meta" style={{ display: 'flex', gap: 8, fontSize: 11.5, color: 'var(--tx3)' }}>
           {[m.model, m.thinking && `Thinking: ${m.thinking}`, m.time, m.cost].filter(Boolean).map((t, i) => (
             <Fragment key={`${i}-${t}`}>
               {i > 0 && <span>·</span>}
@@ -1571,7 +1824,7 @@ function CommentEditor({
         borderRadius: 9,
         background: 'var(--panel)',
         boxShadow: 'var(--shadow)',
-        fontFamily: 'Geist,sans-serif',
+        fontFamily: 'var(--font-ui)',
         padding: '9px 12px',
         display: 'flex',
         flexDirection: 'column',
@@ -1595,7 +1848,7 @@ function CommentEditor({
         }}
         placeholder="What should Claude change here?"
         rows={3}
-        style={{ font: '13px/1.5 Geist,sans-serif', color: 'var(--tx)', background: 'none', border: 0, outline: 'none', resize: 'vertical' }}
+        style={{ font: '13px/1.5 var(--font-ui)', color: 'var(--tx)', background: 'none', border: 0, outline: 'none', resize: 'vertical' }}
       />
       <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
         {onDelete && (
@@ -1604,7 +1857,7 @@ function CommentEditor({
           </button>
         )}
         <PanelButton onClick={onCancel}>Cancel</PanelButton>
-        <PanelButton primary hint="⌘↵" onClick={() => t.trim() && onSave(t.trim())}>
+        <PanelButton primary onClick={() => t.trim() && onSave(t.trim())}>
           Save comment
         </PanelButton>
       </div>
@@ -1665,7 +1918,7 @@ export function DiffRow({ l, segs, onLineClick, onOpen, editor }: { l: DiffLine;
             borderRadius: 9,
             background: 'var(--panel)',
             boxShadow: 'var(--shadow)',
-            fontFamily: 'Geist,sans-serif',
+            fontFamily: 'var(--font-ui)',
             flexShrink: 0
           }}
         >
@@ -1721,8 +1974,6 @@ function ChangesPanel({
   onToggleTests,
   onToggleCollapse,
   onContinue,
-  onRevert,
-  revertLabel = 'Revert',
   onComment,
   commentCount,
   onLineClick,
@@ -1741,8 +1992,6 @@ function ChangesPanel({
   onToggleTests: () => void
   onToggleCollapse: () => void
   onContinue: () => void
-  onRevert?: () => void
-  revertLabel?: string
   onComment?: () => void
   commentCount?: number
   onLineClick?: (index: number) => void
@@ -1848,14 +2097,13 @@ function ChangesPanel({
               }}
             />
           </span>
-          <span style={SMALL_KEY}>⌘T</span>
         </button>
       </div>
         <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
           <div style={{ width: 300, flexShrink: 0, overflow: 'auto', borderRight: '1px solid var(--line)' }}>
             {visible.map((f) => (
-              <div key={f.path} role="button" onClick={() => onSelectFile?.(f.path)} style={{ cursor: onSelectFile ? 'pointer' : undefined }}>
-                <DiffFileHeader f={f} onToggleInclude={() => onToggleFile(f.path)} />
+              <div key={f.path} role="button" className={f.path === active?.path ? undefined : 'menu-item'} onClick={() => onSelectFile?.(f.path)} style={{ cursor: onSelectFile ? 'pointer' : undefined }}>
+                <DiffFileHeader f={{ ...f, active: f.path === active?.path }} onToggleInclude={() => onToggleFile(f.path)} />
               </div>
             ))}
           </div>
@@ -1889,10 +2137,7 @@ function ChangesPanel({
           </div>
         </div>
       <PanelFooter>
-        <PanelButton icon="undo" hint="⌘Z" onClick={onRevert ?? (() => console.log('revert'))}>
-          {revertLabel}
-        </PanelButton>
-        <PanelButton icon="chat_bubble" hint="C" onClick={onComment ?? (() => console.log('comment to claude'))}>
+        <PanelButton icon="chat_bubble" onClick={onComment ?? (() => console.log('comment to claude'))}>
           Comment to Claude
         </PanelButton>
         <span style={{ flex: 1 }} />
@@ -1916,7 +2161,7 @@ function ChangesPanel({
             +{comments} comment{comments === 1 ? '' : 's'}
           </span>
         )}
-        <PanelButton primary hint="⌘↵" onClick={onContinue}>
+        <PanelButton primary disabled={!included.length && !comments} onClick={onContinue}>
           Add {included.length} file{included.length === 1 ? '' : 's'} to message
         </PanelButton>
       </PanelFooter>
@@ -1984,8 +2229,7 @@ type LiveProps = {
   onMode?: (mode: RunnerMode) => Promise<void>
   permissionMode?: RunnerMode
   onStop?: () => Promise<{ cancelled: string[] }>
-  onRespond?: (requestId: string, decision: AskDecision, answers?: Record<string, string>, note?: string) => void
-  onRevert?: (path: string) => Promise<string>
+  onRespond?: (requestId: string, decision: AskDecision, answers?: Record<string, string>, note?: string) => Promise<void>
   onAttach?: () => Promise<string[]>
   /** The attach button picks images from the device instead of files on the Mac (the phone). */
   imageAttach?: boolean
@@ -2030,7 +2274,6 @@ function Detail({
   onSend,
   onStop,
   onRespond,
-  onRevert,
   onAttach,
   imageAttach,
   onRename,
@@ -2087,18 +2330,16 @@ function Detail({
   const [files, setFiles] = useState(data.files)
   const [diffCollapsed, setDiffCollapsed] = useState(false)
   const [text, setText] = useState(() => (draftKey ? getDraft(draftKey) : ''))
-  useEffect(() => {
-    if (draftKey) setDraft(draftKey, text)
-  }, [draftKey, text])
   const [outbox, setOutbox] = useState<QueuedMessage[]>(() => (draftKey ? getQueued(draftKey) : []))
   useEffect(() => {
     if (draftKey) setQueued(draftKey, outbox)
   }, [draftKey, outbox])
-  const sentTexts = useMemo(() => data.turns.flatMap((t) => (t.kind === 'user' ? [richToText(t.text)] : [])), [data.turns])
+  const sentTurns = useMemo(() => data.turns.flatMap((t) => (t.kind === 'user' ? [{ text: richToText(t.text), uuid: t.uuid }] : [])), [data.turns])
+  const sentTexts = useMemo(() => sentTurns.map((t) => t.text), [sentTurns])
   const countSent = (t: string) => sentTexts.filter((x) => sameMessage(x, t)).length
   useEffect(() => {
-    setOutbox((o) => o.filter((m) => Date.now() - m.id < 600_000 && sentTexts.filter((x) => sameMessage(x, m.text)).length <= m.before))
-  }, [sentTexts])
+    setOutbox((o) => o.filter((m) => Date.now() - m.id < 600_000 && !delivered(m, sentTurns, sameMessage)))
+  }, [sentTurns])
   const slash = useSlashCommands(text, setText, 'above', live?.cwd ?? cwd, true)
   const mention = useFileMentions(text, setText, 'above', live?.cwd ?? cwd)
   const pasted = usePastedImages(draftKey)
@@ -2136,6 +2377,12 @@ function Detail({
   }
   const [running, setRunning] = useState(data.running)
   const [sendError, setSendError] = useState<string | null>(null)
+  const respond = (requestId: string, decision: AskDecision, answers?: Record<string, string>, note?: string, onFail?: () => void) =>
+    onRespond?.(requestId, decision, answers, note).catch((err: unknown) => {
+      if (!alive.current) return
+      onFail?.()
+      setSendError(err instanceof Error ? err.message : String(err))
+    })
   const sending = useRef(false)
   const alive = useRef(true)
 
@@ -2147,6 +2394,7 @@ function Detail({
   }, [])
 
   useEffect(() => setRunning(data.running), [data.running])
+  const gateAsk = useGateAsk(useContext(SessionIdContext) ?? null)
   useEffect(
     () =>
       setFiles((prev) => {
@@ -2172,7 +2420,6 @@ function Detail({
   const rawLines = fullLines ?? (activeFile && data.diff[activeFile.path]) ?? []
   const [notes, setNotes] = useState<Record<string, Record<string, string>>>({})
   const [editing, setEditing] = useState<{ path: string; key: string } | null>(null)
-  const [revertArmed, setRevertArmed] = useState<string | null>(null)
   const [panelMsg, setPanelMsg] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null)
   const fileNotes = (activeFile && notes[activeFile.path]) || {}
   const activeLines = useMemo(
@@ -2280,7 +2527,7 @@ function Detail({
     const t = data.turns[at]
     return t?.kind === 'user' && (t.uuid ?? '') === retracted ? data.turns.slice(0, at) : data.turns
   }, [data.turns, retracted])
-  const takeBackUnanswered = () => {
+  const takeBackUnanswered = (): number | undefined => {
     if (!running || partial) return
     const putBack = (typed: string, kept?: ReturnType<typeof pasted.snapshot>) => {
       setText((cur) => (cur.trim() ? `${typed}\n${cur}` : typed))
@@ -2293,7 +2540,7 @@ function Detail({
       if (sent?.queued) return
       setOutbox([])
       putBack(sent?.typed ?? stripImageMarkers(m.text), sent?.kept)
-      return
+      return m.id
     }
     const at = unansweredPrompt(data.turns)
     const t = data.turns[at]
@@ -2303,11 +2550,11 @@ function Detail({
   }
   const stop = () => {
     if (onStop) {
-      takeBackUnanswered()
+      const takenBack = takeBackUnanswered()
       onStop()
         .then(({ cancelled }) => {
           if (!alive.current || !cancelled.length) return
-          const back = outbox.filter((m) => m.uuid && cancelled.includes(m.uuid))
+          const back = outbox.filter((m) => m.id !== takenBack && m.uuid && cancelled.includes(m.uuid))
           if (!back.length) return
           setOutbox((o) => o.filter((m) => !(m.uuid && cancelled.includes(m.uuid))))
           const texts = back.map((m) => sentDrafts.current.get(m.id)?.typed ?? stripImageMarkers(m.text))
@@ -2322,6 +2569,9 @@ function Detail({
   const sessionCwd = live?.cwd ?? cwd
   const [rewindTo, setRewindTo] = useState<RewindTarget | null>(null)
   const draftBeforeRewind = useRef<string | null>(null)
+  useEffect(() => {
+    if (draftKey) setDraft(draftKey, rewindTo ? (draftBeforeRewind.current ?? '') : text)
+  }, [draftKey, text, rewindTo])
   const startRewind = useCallback((t: RewindTarget) => {
     setRewindTo(t)
     setText((cur) => {
@@ -2452,8 +2702,9 @@ function Detail({
     const local = images.length ? null : /^\/(btw|branch|fork|diff)(?:\s+([\s\S]*))?$/.exec(typed)
     if (local) return runLocalCommand(local[1] as LocalCommand, (local[2] ?? '').trim(), typed)
     if (blockingAsk && typed && onRespond) {
-      onRespond(blockingAsk.requestId, 'deny', undefined, typed)
+      setSendError(null)
       setText('')
+      void respond(blockingAsk.requestId, 'deny', undefined, typed, () => setText((cur) => cur || typed))
       return
     }
     const t = withImageMarkers(typed, images.length)
@@ -2471,7 +2722,11 @@ function Detail({
     const id = Date.now()
     const kept = pasted.snapshot()
     sentDrafts.current.set(id, { typed, kept, queued: running })
-    if (!rewindTo) setOutbox((o) => [...o, { id, text: t, before: countSent(t) + o.filter((m) => sameMessage(m.text, t)).length }])
+    if (!rewindTo)
+      setOutbox((o) => {
+        const ahead = o.filter((m) => sameMessage(m.text, t)).length
+        return [...o, { id, text: t, before: countSent(t) + ahead, after: lastUserUuid(sentTurns), ahead }]
+      })
     setText('')
     pasted.clear()
     const rewindAt = rewindTo?.parentUuid
@@ -2543,6 +2798,7 @@ function Detail({
   const limit = limitBanner(live?.limit)
   const blockingAsk = live?.pending.find((p) => p.toolName !== 'AskUserQuestion')
   const continueWith = () => {
+    if (!files.some((f) => f.included) && !noteCount) return
     const message = reviewMessage(
       files.filter((f) => f.included).map((f) => f.path),
       notes,
@@ -2572,8 +2828,6 @@ function Detail({
         continueWith()
         after?.()
       }}
-      onRevert={revertActive}
-      revertLabel={activeFile && revertArmed === activeFile.path ? 'Click again to revert' : 'Revert'}
       onComment={commentOnActive}
       commentCount={noteCount}
       onLineClick={lineClick}
@@ -2597,27 +2851,6 @@ function Detail({
     if (!root || !activeFile || !window.kokpit) return
     const line = editorLine(activeLines, index ?? activeLines.findIndex((l) => l.sign === '+' || l.sign === '-'))
     window.kokpit.openInEditor(root, activeFile.path, line).catch((err: unknown) => alive.current && setPanelMsg({ tone: 'err', text: err instanceof Error ? err.message : String(err) }))
-  }
-  const revertActive = () => {
-    if (!activeFile) return
-    if (!onRevert) {
-      console.log('revert', activeFile.path)
-      return
-    }
-    if (revertArmed !== activeFile.path) {
-      setRevertArmed(activeFile.path)
-      window.setTimeout(() => alive.current && setRevertArmed((p) => (p === activeFile.path ? null : p)), 4000)
-      return
-    }
-    const path = activeFile.path
-    setRevertArmed(null)
-    onRevert(path)
-      .then((how) => {
-        if (!alive.current) return
-        setFiles((fs) => fs.filter((f) => f.path !== path))
-        setPanelMsg({ tone: 'ok', text: how === 'trashed' ? `Moved ${path.split('/').pop()} to Trash` : `Reverted ${path.split('/').pop()}` })
-      })
-      .catch((err: unknown) => alive.current && setPanelMsg({ tone: 'err', text: err instanceof Error ? err.message : String(err) }))
   }
   const attach = () => {
     if (!onAttach) return console.log('attach')
@@ -2648,19 +2881,16 @@ function Detail({
         } else if (e.key === '.' && running) {
           e.preventDefault()
           stop()
-        } else if (e.key === 'z' && showChanges && !isTyping(e)) {
-          e.preventDefault()
-          revertActive()
         } else if (e.key === 'j' && !data.header.jira) {
           e.preventDefault()
           console.log('link jira')
         }
         return
       }
-      if (e.key === 'Escape' && (running || (!!onStop && background.some((t) => t.taskId)))) {
+      if (e.key === 'Escape' && running) {
         const overlay = document.querySelector('[aria-modal],[role="menu"],[role="listbox"],[role="dialog"]')
         if (!e.defaultPrevented && !overlay && (!isTyping(e) || e.target === inputRef.current)) {
-          if (blockingAsk && onRespond) onRespond(blockingAsk.requestId, 'deny')
+          if (blockingAsk && onRespond) void respond(blockingAsk.requestId, 'deny')
           else stop()
         }
         return
@@ -2814,7 +3044,7 @@ function Detail({
       <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
         <section style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
           <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ marginTop: 'auto', padding: '20px 32px 12px', display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div style={{ marginTop: 'auto', padding: '24px 32px 12px', display: 'flex', flexDirection: 'column', gap: 24 }}>
               <RewindOpen.Provider value={onSend && sessionCwd && !running ? startRewind : null}>
                 {turnKeys(shownTurns).map(([t, key]) => (
                   <TurnView key={key} turn={t} onLoadEarlier={onLoadEarlier} />
@@ -2822,7 +3052,6 @@ function Detail({
               </RewindOpen.Provider>
               {running && partial && !lastClaudeText(data.turns).includes(partial.trim().slice(-120)) && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flexShrink: 0 }} aria-live="polite">
-                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--tx2)' }}>Claude</div>
                   <Markdown source={partial} size={13.5} />
                 </div>
               )}
@@ -2845,8 +3074,8 @@ function Detail({
                   <QuestionCard
                     key={p.requestId}
                     input={p.input}
-                    onSubmit={(answers) => onRespond?.(p.requestId, 'allow', answers)}
-                    onDismiss={() => onRespond?.(p.requestId, 'deny')}
+                    onSubmit={(answers) => void respond(p.requestId, 'allow', answers)}
+                    onDismiss={() => void respond(p.requestId, 'deny')}
                   />
                 ) : (
                 <ApprovalCard
@@ -2854,9 +3083,9 @@ function Detail({
                   shortcuts={i === 0}
                   safe={p.defaultToNo}
                   request={approvalRequest(p, live.cwd)}
-                  onAllow={() => onRespond?.(p.requestId, 'allow')}
-                  onDeny={() => onRespond?.(p.requestId, 'deny')}
-                  onAlwaysAllow={p.canAlwaysAllow ? () => onRespond?.(p.requestId, 'always') : undefined}
+                  onAllow={() => void respond(p.requestId, 'allow')}
+                  onDeny={() => void respond(p.requestId, 'deny')}
+                  onAlwaysAllow={p.canAlwaysAllow ? () => void respond(p.requestId, 'always') : undefined}
                 />
                 )
               )}
@@ -2864,7 +3093,7 @@ function Detail({
           </div>
           <div style={{ padding: '0 24px 18px', flexShrink: 0 }}>
             {rewindTo && (
-              <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', border: '1px solid var(--line)', borderRadius: 10, background: 'var(--wait-bg)', fontSize: 12.5 }}>
+              <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--wait-bg)', fontSize: 12.5 }}>
                 <Icon name="edit_note" size={16} color="var(--wait-tx)" />
                 <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4, color: 'var(--wait-tx)' }}>
                   <span>Editing an earlier message. Sending starts a new branch from that point, this session stays as it is.</span>
@@ -2892,7 +3121,7 @@ function Detail({
               </div>
             )}
             {shell && (
-              <div style={{ marginBottom: 8, border: '1px solid var(--line)', borderRadius: 10, background: 'var(--panel)', overflow: 'hidden' }}>
+              <div style={{ marginBottom: 8, border: '1px solid var(--line)', borderRadius: 8, background: 'var(--panel)', overflow: 'hidden' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderBottom: '1px solid var(--line-soft)', fontSize: 12.5 }}>
                   <Icon name="terminal" size={16} color="var(--tx3)" />
                   <span style={{ font: `12.5px ${MONO}`, color: 'var(--tx)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, minWidth: 0 }}>
@@ -2925,18 +3154,19 @@ function Detail({
                 )}
               </div>
             )}
-            {(background.length > 0 || notice || errorLine || limit) && (
+            {notice && <Toast text={notice} onDone={() => setNotice(null)} />}
+            {gateAsk && (
+              <div style={{ marginBottom: 8 }}>
+                <GateCard key={gateAsk.runId} ask={gateAsk} onReply={pickQuick} />
+              </div>
+            )}
+            {(background.length > 0 || errorLine || limit) && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 8 }}>
                 {background.length > 0 && (
                   <AgentDock tasks={background} onStop={live ? (taskId) => window.kokpit?.runner.stopTask(live.sessionId, taskId) ?? Promise.resolve() : undefined} />
                 )}
                 {limit && <Banner tone={limit.tone}>{limit.text}</Banner>}
                 {errorLine && !(limit?.tone === 'error' && /limit/i.test(errorLine)) && <Banner tone="error">{errorLine}</Banner>}
-                {notice && (
-                  <Banner tone="ok" onDismiss={() => setNotice(null)}>
-                    {notice}
-                  </Banner>
-                )}
               </div>
             )}
             {phone ? (
@@ -2945,7 +3175,7 @@ function Detail({
             <div
               style={{
                 border: '1px solid var(--line)',
-                borderRadius: 12,
+                borderRadius: 8,
                 background: 'var(--panel)',
                 boxShadow: 'var(--shadow)',
                 display: 'flex',
@@ -3067,7 +3297,7 @@ function Detail({
                 )}
                 {!blockingAsk && <QuickReplies onPick={pickQuick} onManage={onManageReplies} />}
                 <span style={{ flex: 1 }} />
-                <span className="composer-hint" style={{ fontSize: 11.5, color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{sessionCwd && text.startsWith('!') ? '↵ run in the session folder' : blockingAsk ? '↵ deny and tell Claude what to do instead' : running ? 'Esc to interrupt' : '↵ send · ⇧↵ new line · ⇧⇥ mode'}</span>
+                <span className="composer-hint" style={{ fontSize: 11.5, color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{sessionCwd && text.startsWith('!') ? '↵ run in the session folder' : blockingAsk ? '↵ deny and tell Claude what to do instead' : running ? 'Esc to interrupt' : ''}</span>
                 <ComposerSettings
                   model={{ value: model, options: modelOptions ? modelOptions.map((m) => m.label) : MODELS, onChange: setModel, groupOf: modelFamily }}
                   effort={{ label: effortOptions ? 'Effort' : 'Thinking', value: thinking, options: effortOptions ?? THINKING, onChange: setThinking }}
@@ -3095,7 +3325,6 @@ function Detail({
                   >
                     <span style={{ width: 9, height: 9, borderRadius: 2, background: 'var(--inv)' }} />
                     Stop
-                    <KeyHint inverted>⌘.</KeyHint>
                   </button>
                 ) : (
                   <button
@@ -3171,7 +3400,6 @@ function Detail({
                     }}
                   >
                     {t.label}
-                    <span style={{ ...SMALL_KEY, marginLeft: 2 }}>{t.key}</span>
                   </button>
                 )
               })}
@@ -3212,7 +3440,6 @@ export function RealSessionDetailPage({
   onSend,
   onStop,
   onRespond,
-  onRevert,
   ...rest
 }: { data: SessionDetailData; onBack: () => void } & LiveProps) {
   const base = useMemo(() => toDetailView(data, Date.now()), [data])
@@ -3243,7 +3470,6 @@ export function RealSessionDetailPage({
           onSend={onSend}
           onStop={live ? onStop : undefined}
           onRespond={onRespond}
-          onRevert={onRevert}
           phone={phone}
           onPhone={api ? () => setPhoneOpen(true) : undefined}
           onBringBack={() => void api?.remote.stop(data.id)}
@@ -3266,7 +3492,7 @@ export function RealSessionDetailPage({
       ) : agentId?.startsWith('workflow:') ? (
         <WorkflowModal sessionId={data.id} runId={agentId.slice(9)} onOpenStep={setAgentId} onClose={closeAgent} />
       ) : agentId ? (
-        <SubagentModal sessionId={data.id} agentId={agentId} onClose={agentId.includes('/') ? () => setAgentId(`workflow:${agentId.split('/')[0]}`) : closeAgent} />
+        <SubagentModal sessionId={data.id} agentId={agentId} onBack={agentId.includes('/') ? () => setAgentId(`workflow:${agentId.split('/')[0]}`) : undefined} onClose={closeAgent} />
       ) : null}
     </SubagentOpen.Provider>
   )

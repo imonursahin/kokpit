@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { PageHeader } from '@/components/PageHeader'
 import type { JiraIssue, PullRequestInfo } from '@shared/integrations'
 import { relativeTime } from '@shared/time'
 import type { SessionStatus, SessionSummary } from '@shared/types'
@@ -83,7 +84,7 @@ function TaskCard({ t, selected, onSelect }: { t: JiraTask; selected: boolean; o
         gap: 8,
         padding: '11px 12px',
         border: '1px solid var(--line)',
-        borderRadius: 10,
+        borderRadius: 8,
         background: selected ? 'var(--sel)' : 'var(--panel)',
         boxShadow: selected ? '0 0 0 1px var(--tx3)' : 'none',
         cursor: 'pointer',
@@ -126,10 +127,10 @@ function TaskCard({ t, selected, onSelect }: { t: JiraTask; selected: boolean; o
 function Column({ status, category, tasks, selectedKey, onSelect }: { status: string; category: JiraTask['statusCategory']; tasks: JiraTask[]; selectedKey?: string; onSelect: (key: string) => void }) {
   const dot = category === 'done' ? DOTS.Done : /review/i.test(status) ? DOTS['In Review'] : category === 'new' ? DOTS['To Do'] : DOTS['In Progress']
   return (
-    <section style={{ width: 290, flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+    <section style={{ flex: '1 1 0', minWidth: 220, maxWidth: 380, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 4px 10px' }}>
         <span style={{ width: 8, height: 8, borderRadius: '50%', background: dot }} />
-        <span style={{ fontSize: 12.5, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '.03em', color: 'var(--tx2)' }}>{status}</span>
+        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--tx)' }}>{status}</span>
         <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{tasks.length}</span>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8, paddingBottom: 16 }}>
@@ -365,24 +366,17 @@ export function JiraPage({
   return (
     <div style={{ flex: 1, minWidth: 0, display: 'flex', background: 'var(--panel)' }}>
       <section style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
-        <div className="drag" style={{ padding: '22px 24px 14px', display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <h1 style={{ margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: '-.01em' }}>Jira tasks</h1>
-            <span style={{ flex: 1 }} />
-            <SelectChip
-              label="Sprint"
-              value={sprint}
-              onChange={setSprint}
-              options={[{ value: '', label: 'Current' }, ...sprints.map((s) => ({ value: s, label: s }))]}
-            />
-            <button aria-label="Refresh" onClick={() => (api ? load(true) : setSynced('just now'))} style={{ display: 'flex' }}>
-              <Icon name="refresh" size={18} color="var(--tx3)" />
-            </button>
-          </div>
-          <div style={{ fontSize: 12.5, color: 'var(--tx3)' }}>
-            Assigned to you in the active sprint · {site} · synced {syncedLabel}
-          </div>
-        </div>
+        <PageHeader title="Jira tasks" meta={`Assigned to you in the active sprint · ${site} · synced ${syncedLabel}`}>
+        <SelectChip
+          label="Sprint"
+          value={sprint}
+          onChange={setSprint}
+          options={[{ value: '', label: 'Current sprint' }, ...sprints.map((s) => ({ value: s, label: s }))]}
+        />
+        <button aria-label="Refresh" onClick={() => (api ? load(true) : setSynced('just now'))} style={{ display: 'flex' }}>
+          <Icon name="refresh" size={18} color="var(--tx3)" />
+        </button>
+        </PageHeader>
         {issuesError && (
           <div className="selectable" style={{ padding: '0 24px 12px', fontSize: 12.5, lineHeight: 1.5, color: 'var(--err)' }}>
             {issuesError}
@@ -449,7 +443,7 @@ export function JiraPage({
                 >
                   {task.title}
                 </h2>
-                <PrimaryButton icon="add" hint="⌘N" onClick={() => onNewSession(task.key)} style={{ height: 34, flexShrink: 0 }}>
+                <PrimaryButton icon="add" onClick={() => onNewSession(task.key)} style={{ height: 34, flexShrink: 0 }}>
                   New session for this task
                 </PrimaryButton>
               </div>
@@ -471,7 +465,7 @@ export function JiraPage({
               <SectionTitle title="Sessions" count={task.sessions.length} top={0} />
               <div style={{ borderTop: '1px solid var(--line)' }}>
                 {task.sessions.map((s) => (
-                  <SessionRow key={s.id} s={s} compact onOpen={() => onOpenSession(s.id)} onAllow={() => onOpenSession(s.id)} />
+                  <SessionRow key={s.id} s={s} hideCost onOpen={() => onOpenSession(s.id)} onAllow={() => onOpenSession(s.id)} />
                 ))}
               </div>
               {prsLoading && <Note>Loading pull requests…</Note>}

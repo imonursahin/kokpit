@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { POPOVER } from './Menu'
 import { Icon } from './primitives'
 import { loadReplies, type QuickReply } from '@/data/quickReplies'
 import { useDismiss } from '@/data/useDismiss'
@@ -29,7 +30,7 @@ export function QuickReplies({ onPick, onManage, disabled }: { onPick: (text: st
         <Icon name="quickreply" size={18} color="var(--tx2)" />
       </button>
       {open && (
-        <div role="menu" style={{ position: 'absolute', left: 0, bottom: 'calc(100% + 8px)', width: 300, maxHeight: 340, overflow: 'auto', zIndex: 40, padding: 4, background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 10, boxShadow: 'var(--pop)', display: 'flex', flexDirection: 'column' }}>
+        <div role="menu" style={{ position: 'absolute', left: 0, bottom: 'calc(100% + 8px)', width: 300, maxHeight: 340, overflow: 'auto', zIndex: 40, ...POPOVER, display: 'flex', flexDirection: 'column' }}>
           {replies.length === 0 && <div style={{ padding: '10px 12px', fontSize: 12.5, color: 'var(--tx3)' }}>No quick replies yet.</div>}
           {replies.map((r) => (
             <button

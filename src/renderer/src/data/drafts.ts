@@ -65,7 +65,21 @@ export function resetDraftsForTest(): void {
   if (timer) clearTimeout(timer)
 }
 
-export type QueuedMessage = { id: number; text: string; before: number; uuid?: string }
+export type QueuedMessage = { id: number; text: string; before: number; uuid?: string; after?: string; ahead?: number }
+
+export type SentTurn = { text: string; uuid?: string }
+
+export function lastUserUuid(sent: SentTurn[]): string | undefined {
+  return sent.at(-1)?.uuid
+}
+
+export function delivered(m: QueuedMessage, sent: SentTurn[], same: (a: string, b: string) => boolean): boolean {
+  if (m.after) {
+    const at = sent.findIndex((t) => t.uuid === m.after)
+    return sent.slice(at + 1).filter((t) => same(t.text, m.text)).length > (m.ahead ?? 0)
+  }
+  return sent.filter((t) => same(t.text, m.text)).length > m.before
+}
 
 const queued = new Map<string, QueuedMessage[]>()
 

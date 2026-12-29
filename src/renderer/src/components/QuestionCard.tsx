@@ -55,7 +55,7 @@ export function QuestionCard({
   }
 
   return (
-    <div style={{ border: '1px solid var(--wait-line, var(--line))', borderRadius: 12, background: 'var(--panel)', overflow: 'hidden', flexShrink: 0 }}>
+    <div style={{ border: '1px solid var(--wait-line, var(--line))', borderRadius: 8, background: 'var(--panel)', overflow: 'hidden', flexShrink: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', background: 'var(--wait-bg)', fontSize: 13 }}>
         <Icon name="help" size={18} color="var(--wait-tx)" />
         <span style={{ fontWeight: 600, color: 'var(--wait-tx)' }}>Claude has a question</span>

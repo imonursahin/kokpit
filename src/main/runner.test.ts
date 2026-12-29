@@ -214,6 +214,30 @@ test('when the Claude process ends the session is dropped and the UI is told', a
   await expect(runner.send('sess-1', 'again')).rejects.toThrow('not running')
 })
 
+test('when the Claude process crashes, its background tasks are not left running in the last update', async () => {
+  const sdk = await import('@anthropic-ai/claude-agent-sdk')
+  vi.mocked(sdk.query).mockImplementation((() => ({
+    close: vi.fn(),
+    async *[Symbol.asyncIterator]() {
+      yield { type: 'system', subtype: 'init', session_id: 'sess-crash', model: 'm', permissionMode: 'default' }
+      yield { type: 'system', subtype: 'task_started', task_id: 't1', task_type: 'local_bash', description: 'watch' }
+      throw new Error('process exited')
+    }
+  })) as never)
+  const { Runner } = await import('./runner')
+  const updates: { state?: string; background?: unknown[] }[] = []
+  let ended = false
+  const runner = new Runner((e) => {
+    if (e.type === 'ended') ended = true
+    if (e.type === 'state') updates.push(e.session)
+  })
+  await runner.start({ cwd: process.cwd(), prompt: 'hi' })
+  await vi.waitFor(() => expect(ended).toBe(true))
+  const last = updates.at(-1)
+  expect(last?.state).toBe('error')
+  expect(last?.background).toEqual([])
+})
+
 test('a title typed for a new session is given to Claude Code at start, so it is never auto-named', async () => {
   const sdk = await import('@anthropic-ai/claude-agent-sdk')
   const titles: unknown[] = []

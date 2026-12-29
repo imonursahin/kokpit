@@ -63,7 +63,7 @@ export function toDetailView(data: SessionDetailData, nowMs: number): DetailView
     thinking: 'Medium',
     running: data.running,
     activeSince: data.activeSince,
-    tab: 'activity',
+    tab: 'terminal',
     hasChanges,
     files: data.files.map((f, i) => ({
       path: f.path,

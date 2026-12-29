@@ -1,10 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Page, SessionSummary } from '@shared/types'
 import type { PlanUsage } from '@shared/settings'
 import type { LibraryKind } from '@shared/library'
 import type { MeetingState } from '@shared/meetings'
-import { Icon, Kbd, Spinner } from './primitives'
-import { CLOSED_KEY, fiveHourLimit, liveLabel, liveSessions, parseClosed, resetClock } from '@/data/sidebarLive'
+import { Icon } from './primitives'
+import { fiveHourLimit, resetClock, sidebarList } from '@/data/sidebarLive'
+import { plainSummary, shortActivity } from '@/data/plainSummary'
+import { useDismiss } from '@/data/useDismiss'
+import { StatusMark, statusLabel } from './StatusMark'
+import { POPOVER } from './Menu'
 import { CONTEXT_KEY, isContextPage, lastContextPage } from '@/data/contextTabs'
 import { meetingPill, type AlertPill } from '@/data/workAlerts'
 import { WORK_KEY, isWorkPage, lastWorkPage, visibleWorkTabs } from '@/data/workTabs'
@@ -13,7 +17,6 @@ type NavItem = {
   id: Page
   icon: string
   label: string
-  keyHint: string
   wait?: number
   review?: number
   pill?: AlertPill | null
@@ -28,6 +31,7 @@ export type SidebarCounts = Record<LibraryKind, number> & {
   jira: number
   prs: number
   prReviews?: number
+  scheduleUnread?: number
   connectionWarning: boolean
   jiraConnected?: boolean
   githubConnected?: boolean
@@ -37,192 +41,227 @@ export type SidebarCounts = Record<LibraryKind, number> & {
   meeting?: MeetingState
 }
 
-function Row({ item, active, onSelect }: { item: NavItem; active: boolean; onSelect: (p: Page) => void }) {
+function RailButton({ item, active, onSelect }: { item: NavItem; active: boolean; onSelect: (p: Page) => void }) {
+  const badge = item.wait ? String(item.wait) : item.review ? String(item.review) : ''
   return (
     <button
-      className="nav-row"
       onClick={() => onSelect(item.id)}
-      title={item.title}
+      data-tip={item.label}
+      aria-label={item.label}
       aria-current={active ? 'page' : undefined}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 10,
-        height: 30,
-        padding: '0 8px',
-        borderRadius: 7,
-        background: active ? 'var(--panel)' : 'transparent',
-        boxShadow: active ? '0 0 0 1px var(--line)' : 'none',
-        color: active ? 'var(--tx)' : 'var(--tx2)',
-        fontWeight: active ? 500 : 400,
-        textAlign: 'left',
-        width: '100%'
-      }}
+      className={active ? 'rail-btn rail-tip on' : 'rail-btn rail-tip'}
+      style={{ position: 'relative', width: 40, height: 40, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
     >
-      <Icon name={item.icon} color={item.iconColor ?? (active ? 'var(--tx)' : 'var(--tx3)')} />
-      <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.label}</span>
-      {!!item.wait && (
+      <Icon name={item.icon} size={21} weight={active ? 500 : 400} color={active ? 'var(--tx)' : 'var(--tx3)'} />
+      {badge && (
         <span
           style={{
-            minWidth: 18,
-            height: 18,
-            padding: '0 5px',
+            position: 'absolute',
+            top: 3,
+            right: 2,
+            minWidth: 16,
+            height: 16,
+            padding: '0 4px',
             boxSizing: 'border-box',
-            borderRadius: 9,
-            background: 'var(--wait)',
-            color: '#1C1B19',
-            fontSize: 11,
-            fontWeight: 600,
+            borderRadius: 8,
+            background: item.wait ? 'var(--wait)' : 'var(--run)',
+            color: item.wait ? '#1C1B19' : '#fff',
+            fontSize: 10,
+            fontWeight: 700,
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'center'
+            justifyContent: 'center',
+            boxShadow: '0 0 0 2px var(--rail)'
           }}
         >
-          {item.wait}
+          {badge}
         </span>
       )}
-      {item.pill && (
-        <span
-          title={item.pill.title}
-          style={{
-            height: 18,
-            padding: '0 6px 0 4px',
-            boxSizing: 'border-box',
-            borderRadius: 9,
-            background: item.pill.tone === 'ok' ? 'var(--ok-bg)' : 'var(--wait-bg)',
-            color: item.pill.tone === 'ok' ? 'var(--ok)' : 'var(--wait-tx)',
-            fontSize: 11,
-            fontWeight: 600,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 3,
-            whiteSpace: 'nowrap',
-            flexShrink: 0
-          }}
-        >
-          <Icon name={item.pill.tone === 'ok' ? 'videocam' : 'schedule'} size={12} weight={600} />
-          {item.pill.text}
-        </span>
-      )}
-      {!!item.review && (
-        <span
-          title={`${item.review} pull request${item.review === 1 ? '' : 's'} waiting for your review`}
-          aria-label={`${item.review} waiting for your review`}
-          style={{
-            height: 18,
-            padding: '0 6px 0 4px',
-            boxSizing: 'border-box',
-            borderRadius: 9,
-            background: 'var(--run-bg)',
-            color: 'var(--run)',
-            fontSize: 11,
-            fontWeight: 600,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 3,
-            whiteSpace: 'nowrap',
-            flexShrink: 0
-          }}
-        >
-          <Icon name="rate_review" size={12} weight={600} />
-          {item.pill ? item.review : `${item.review} review`}
-        </span>
-      )}
-      {item.warn && <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--wait)' }} />}
-      {item.count && <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{item.count}</span>}
+      {!badge && item.pill && <span style={{ position: 'absolute', top: 6, right: 6, width: 8, height: 8, borderRadius: '50%', background: item.pill.tone === 'ok' ? 'var(--ok)' : 'var(--wait)', boxShadow: '0 0 0 2px var(--rail)' }} />}
     </button>
   )
 }
+function RenameField({ title, onDone }: { title: string; onDone: (title: string | null) => void }) {
+  const [value, setValue] = useState(title)
+  const finish = (save: boolean) => onDone(save && value.trim() && value.trim() !== title ? value.trim() : null)
+  return (
+    <input
+      autoFocus
+      aria-label="Session name"
+      value={value}
+      maxLength={120}
+      onChange={(e) => setValue(e.target.value)}
+      onClick={(e) => e.stopPropagation()}
+      onFocus={(e) => e.currentTarget.select()}
+      onBlur={() => finish(true)}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key === 'Enter') finish(true)
+        if (e.key === 'Escape') finish(false)
+      }}
+      style={{ flex: 1, minWidth: 0, height: 20, padding: '0 4px', margin: '0 -4px', border: '1px solid var(--line)', borderRadius: 4, background: 'var(--panel)', color: 'var(--tx)', font: 'inherit', fontSize: 13, fontWeight: 500, outline: 'none' }}
+    />
+  )
+}
 
-function LiveRow({ s, selected, onOpen, onAllow }: { s: SessionSummary; selected: boolean; onOpen: (id: string) => void; onAllow: (id: string, askId?: string) => void }) {
+function SessionItem({
+  s,
+  selected,
+  renaming,
+  onOpen,
+  onAllow,
+  onMenu,
+  onRenamed
+}: {
+  s: SessionSummary
+  selected: boolean
+  renaming: boolean
+  onOpen: (id: string) => void
+  onAllow: (id: string, askId?: string) => void
+  onMenu: (id: string, x: number, y: number) => void
+  onRenamed: (title: string | null) => void
+}) {
   const waiting = s.status === 'waiting'
+  const sub = s.status === 'running' ? shortActivity(s.sub) : plainSummary(s.sub)
+  const running = s.status === 'running'
+  const bold = s.unread || waiting || running
+  const state = statusLabel(s)
   return (
     <div
       role="button"
       tabIndex={0}
       aria-current={selected ? 'page' : undefined}
       className={selected ? undefined : 'menu-item'}
-      title={`${s.title}${s.sub ? ` · ${s.sub}` : ''}`}
-      onClick={() => onOpen(s.id)}
+      title={`${s.title}${s.sub ? `\n${plainSummary(s.sub)}` : ''}`}
+      onClick={() => !renaming && onOpen(s.id)}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        onMenu(s.id, e.clientX, e.clientY)
+      }}
       onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && onOpen(s.id)}
       style={{
         display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-        minHeight: 28,
-        padding: '0 6px 0 8px',
-        borderRadius: 7,
+        flexDirection: 'column',
+        gap: 2,
+        padding: '9px 12px 9px 8px',
+        borderBottom: '1px solid var(--line-soft)',
         cursor: 'pointer',
-        color: 'var(--tx2)',
-        background: selected ? 'var(--panel)' : undefined,
-        boxShadow: selected ? '0 0 0 1px var(--line)' : undefined
+        background: selected ? 'var(--sel-side)' : undefined
       }}
     >
-      {waiting ? (
-        <span aria-label="Waiting for you" style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--wait)', flexShrink: 0 }} />
-      ) : s.status === 'running' ? (
-        <Spinner size={10} />
-      ) : (
-        <span aria-label="Finished, not opened yet" title="Finished, not opened yet" style={{ display: 'flex', flexShrink: 0 }}>
-          <Icon name="check_circle" size={13} weight={600} color="var(--ok)" />
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+        <span style={{ width: 10, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
+          <StatusMark s={s} />
         </span>
-      )}
-      <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 12.5, color: 'var(--tx)', fontWeight: selected ? 500 : undefined }}>{s.title}</span>
-      {waiting && (
-        <button
-          onClick={(e) => {
-            e.stopPropagation()
-            s.askType === 'question' ? onOpen(s.id) : onAllow(s.id, s.askId)
-          }}
-          style={{ height: 20, padding: '0 7px', borderRadius: 5, background: 'var(--wait)', color: '#1C1B19', fontSize: 11, fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}
-        >
-          {s.askType === 'question' ? 'Answer' : 'Allow'}
-        </button>
-      )}
+        {renaming ? (
+          <RenameField title={s.title} onDone={onRenamed} />
+        ) : (
+          <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 13, color: bold || selected ? 'var(--tx)' : 'var(--tx2)', fontWeight: bold ? 600 : 500 }}>{s.title}</span>
+        )}
+        <span style={{ flexShrink: 0, fontSize: 11, fontWeight: state ? 600 : 400, color: state ? state.color : 'var(--tx3)', fontVariantNumeric: 'tabular-nums' }}>{state ? state.text : shortTime(s.time)}</span>
+      </span>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, paddingLeft: 18 }}>
+        <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 12, color: 'var(--tx3)' }}>
+          {sub || (waiting ? 'Waiting for you' : '')}
+        </span>
+        {waiting && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              s.askType === 'question' ? onOpen(s.id) : onAllow(s.id, s.askId)
+            }}
+            style={{ height: 20, padding: '0 8px', borderRadius: 5, background: 'var(--wait)', color: '#1C1B19', fontSize: 11, fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}
+          >
+            {s.askType === 'question' ? 'Answer' : 'Allow'}
+          </button>
+        )}
+      </span>
     </div>
   )
 }
 
-function LiveBlock({
-  sessions,
-  openIds,
-  onOpen,
-  onAllow,
-  onAll
-}: {
-  sessions: SessionSummary[]
-  openIds: string[]
-  onOpen: (id: string) => void
-  onAllow: (id: string, askId?: string) => void
-  onAll: () => void
-}) {
-  const { items, extra } = liveSessions(sessions)
-  const [closed, setClosed] = useState<string[]>(() => parseClosed(localStorage.getItem(CLOSED_KEY)))
-  const toggle = (label: string) =>
-    setClosed((cur) => {
-      const next = cur.includes(label) ? cur.filter((x) => x !== label) : [...cur, label]
-      localStorage.setItem(CLOSED_KEY, JSON.stringify(next))
-      return next
-    })
-  if (!items.length) return null
-  const label = liveLabel(items)
-  const open = !closed.includes('all')
+function shortTime(t: string): string {
+  return t.replace(/\s*ago$/, '').replace(/^Yesterday$/, '1d')
+}
+
+export type SessionActions = {
+  onPin?: (id: string) => void
+  onArchive?: (id: string) => void
+  onMarkRead?: (ids: string[]) => void
+  onRename?: (id: string, title: string) => Promise<void>
+}
+
+function SessionMenu({ s, x, y, actions, onRename, onClose }: { s: SessionSummary; x: number; y: number; actions: SessionActions; onRename: () => void; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useDismiss(true, ref, onClose)
+  const item = (label: string, icon: string, run: () => void) => (
+    <button
+      role="menuitem"
+      className="menu-item"
+      onClick={() => {
+        onClose()
+        run()
+      }}
+      style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', height: 28, padding: '0 8px', borderRadius: 5, fontSize: 12.5, textAlign: 'left', color: 'var(--tx)', cursor: 'pointer' }}
+    >
+      <Icon name={icon} size={16} color="var(--tx3)" />
+      {label}
+    </button>
+  )
   return (
-    <div style={{ marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 1, minHeight: 0, flexShrink: 1, overflowY: 'auto' }}>
-      <button
-        onClick={() => toggle('all')}
-        aria-expanded={open}
-        style={{ display: 'flex', alignItems: 'center', gap: 2, padding: '0 4px 4px 2px', fontSize: 11, fontWeight: 500, color: 'var(--tx3)', textAlign: 'left', width: '100%', cursor: 'pointer' }}
-      >
-        <Icon name={open ? 'expand_more' : 'chevron_right'} size={15} color="var(--tx3)" />
-        {label}
-      </button>
-      {open && items.map((s) => <LiveRow key={s.id} s={s} selected={openIds.includes(s.id)} onOpen={onOpen} onAllow={onAllow} />)}
-      {open && extra > 0 && (
-        <button onClick={onAll} style={{ textAlign: 'left', padding: '0 8px', fontSize: 12, color: 'var(--tx3)', cursor: 'pointer' }}>
-          +{extra} more
-        </button>
-      )}
+    <div ref={ref} role="menu" aria-label={s.title} style={{ ...POPOVER, position: 'fixed', left: Math.min(x, window.innerWidth - 200), top: Math.min(y, window.innerHeight - 160), width: 184, zIndex: 120 }}>
+      {actions.onRename && item('Rename', 'edit', onRename)}
+      {actions.onPin && item(s.pinned ? 'Unpin' : 'Pin to top', 'keep', () => actions.onPin?.(s.id))}
+      {actions.onMarkRead && s.unread && item('Mark as read', 'mark_email_read', () => actions.onMarkRead?.([s.id]))}
+      {actions.onArchive && item('Archive', 'archive', () => actions.onArchive?.(s.id))}
+    </div>
+  )
+}
+
+function SessionList({ sessions, openIds, onOpen, onAllow, actions }: { sessions: SessionSummary[]; openIds: string[]; onOpen: (id: string) => void; onAllow: (id: string, askId?: string) => void; actions: SessionActions }) {
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const menuSession = menu ? sessions.find((x) => x.id === menu.id) : undefined
+  const list = sidebarList(sessions)
+  const unread = list.filter((s) => s.unread)
+  const waitingCount = list.filter((s) => s.status === 'waiting').length
+  const runningCount = list.filter((s) => s.status === 'running').length
+  if (!list.length)
+    return (
+      <div style={{ flex: 1, padding: '20px 16px', fontSize: 12.5, lineHeight: 1.5, color: 'var(--tx3)' }}>
+        Nothing running and nothing unread. Finished sessions are in the Sessions list.
+      </div>
+    )
+  return (
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <div style={{ display: 'flex', alignItems: 'center', height: 24, padding: '0 14px 0 16px', fontSize: 11.5, color: 'var(--tx3)', flexShrink: 0 }}>
+        <span style={{ flex: 1 }}>
+          {[waitingCount ? `${waitingCount} waiting` : '', runningCount ? `${runningCount} running` : '', unread.length ? `${unread.length} unread` : ''].filter(Boolean).join(' · ')}
+        </span>
+        {unread.length > 0 && actions.onMarkRead && (
+          <button className="mark-read" onClick={() => actions.onMarkRead?.(unread.map((x) => x.id))} style={{ fontSize: 11.5, color: 'var(--tx3)', cursor: 'pointer' }}>
+            Mark all read
+          </button>
+        )}
+      </div>
+      <div className="side-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', paddingBottom: 8, borderTop: '1px solid var(--line-soft)', marginTop: 4 }}>
+        {list.map((s) => (
+          <SessionItem
+            key={s.id}
+            s={s}
+            selected={openIds.includes(s.id)}
+            renaming={renaming === s.id}
+            onOpen={onOpen}
+            onAllow={onAllow}
+            onMenu={(id, x, y) => setMenu({ id, x, y })}
+            onRenamed={(title) => {
+              setRenaming(null)
+              if (title) actions.onRename?.(s.id, title).catch((err: unknown) => console.error('Could not rename the session', err))
+            }}
+          />
+        ))}
+        {menu && menuSession && <SessionMenu s={menuSession} x={menu.x} y={menu.y} actions={actions} onRename={() => setRenaming(menu.id)} onClose={() => setMenu(null)} />}
+      </div>
     </div>
   )
 }
@@ -288,9 +327,9 @@ function KeepAwake() {
         onFocus={() => setTip(true)}
         onBlur={() => setTip(false)}
         className={on ? undefined : 'menu-item'}
-        style={{ display: 'flex', borderRadius: 6, padding: 2, background: on ? 'var(--wait-bg)' : undefined }}
+        style={{ display: 'flex', borderRadius: 8, padding: 6, background: on ? 'var(--wait-bg)' : undefined }}
       >
-        <Icon name="coffee" size={17} color={on ? 'var(--wait-tx)' : 'var(--tx3)'} />
+        <Icon name="coffee" size={19} color={on ? 'var(--wait-tx)' : 'var(--tx3)'} />
       </button>
       <span
         id="keep-awake-tip"
@@ -298,29 +337,29 @@ function KeepAwake() {
         style={{
           display: tip ? 'flex' : 'none',
           flexDirection: 'column',
-          gap: 4,
+          gap: 3,
           position: 'absolute',
-          bottom: 'calc(100% + 8px)',
-          left: -8,
-          width: 230,
-          padding: '9px 11px',
-          borderRadius: 8,
-          background: 'var(--panel)',
-          border: '1px solid var(--line)',
-          boxShadow: 'var(--pop)',
+          left: 'calc(100% + 12px)',
+          top: '50%',
+          transform: 'translateY(-50%)',
+          width: 220,
+          padding: '8px 10px',
+          borderRadius: 7,
+          background: 'var(--tx)',
+          color: 'var(--panel)',
           fontSize: 12,
-          lineHeight: 1.45,
-          color: 'var(--tx2)',
-          zIndex: 50,
+          lineHeight: 1.4,
+          zIndex: 100,
           pointerEvents: 'none'
         }}
       >
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, color: 'var(--tx)' }}>
+        <span aria-hidden style={{ position: 'absolute', left: -6, top: '50%', transform: 'translateY(-50%)', border: '6px solid transparent', borderLeftWidth: 0, borderRightColor: 'var(--tx)' }} />
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
           Keep awake
-          <span style={{ fontWeight: 500, color: on ? 'var(--wait-tx)' : 'var(--tx3)' }}>{on ? 'On' : 'Off'}</span>
+          <span style={{ padding: '0 6px', borderRadius: 4, fontSize: 11, fontWeight: 600, background: on ? 'var(--wait)' : 'rgba(127,127,127,.35)', color: on ? '#1C1B19' : 'inherit' }}>{on ? 'On' : 'Off'}</span>
         </span>
-        <span>Keeps your {api.platform === 'darwin' ? 'Mac' : 'computer'} awake while Kokpit is open. The screen stays on and the computer won’t sleep, so long sessions keep running.</span>
-        <span style={{ color: 'var(--tx3)' }}>Click to turn {on ? 'off' : 'on'}. It turns off when you quit Kokpit.</span>
+        <span>{on ? `Your ${api.platform === 'darwin' ? 'Mac' : 'computer'} stays awake while Kokpit is open.` : `Your ${api.platform === 'darwin' ? 'Mac' : 'computer'} can sleep and pause long sessions.`}</span>
+        <span style={{ opacity: 0.65 }}>Click to turn {on ? 'off' : 'on'}</span>
       </span>
     </span>
   )
@@ -336,6 +375,7 @@ export function Sidebar({
   onOpenSession,
   openSessionIds = [],
   onAllow,
+  actions = {},
   theme,
   onToggleTheme
 }: {
@@ -348,12 +388,13 @@ export function Sidebar({
   onOpenSession: (id: string) => void
   openSessionIds?: string[]
   onAllow: (id: string, askId?: string) => void
+  actions?: SessionActions
   theme: 'light' | 'dark' | 'system'
   onToggleTheme: () => void
 }) {
   const work: NavItem[] = [
-    { id: 'overview', icon: 'space_dashboard', label: 'Overview', keyHint: '' },
-    { id: 'sessions', icon: 'forum', label: 'Sessions', keyHint: '⌘1', wait: counts.waiting }
+    { id: 'overview', icon: 'space_dashboard', label: 'Overview' },
+    { id: 'sessions', icon: 'forum', label: 'Sessions', wait: counts.waiting }
   ]
   const current: Page = active === 'session' ? 'sessions' : active
   const workTabs = visibleWorkTabs(counts)
@@ -365,7 +406,6 @@ export function Sidebar({
         id: workTarget,
         icon: 'work',
         label: 'Workstation',
-        keyHint: '',
         pill: meetingPill(meeting),
         review: counts.prReviews,
         title: workTitle
@@ -375,106 +415,71 @@ export function Sidebar({
     id: lastContextPage(localStorage.getItem(CONTEXT_KEY)),
     icon: 'tune',
     label: 'Context',
-    keyHint: '',
     title: 'CLAUDE.md, Memory, Skills, Agents, Commands, Hooks, MCP servers and Plugins'
   }
 
+  const scheduleItem: NavItem = { id: 'schedules', icon: 'schedule', label: 'Schedules', review: counts.scheduleUnread, title: counts.scheduleUnread ? `${counts.scheduleUnread} new results` : 'Sessions that start on their own at the times you pick' }
+  const items: NavItem[] = [work[1] as NavItem, work[0] as NavItem, ...(workItem ? [workItem] : []), scheduleItem, contextItem]
+  const isActive = (it: NavItem) => (it.id === 'sessions' ? current === 'sessions' : it.id === 'overview' ? current === 'overview' : it.id === 'schedules' ? current === 'schedules' : it === workItem ? isWorkPage(current) : isContextPage(current))
+
   return (
-    <aside
-      style={{
-        width: 212,
-        flexShrink: 0,
-        height: '100%',
-        background: 'var(--side)',
-        borderRight: '1px solid var(--line)',
-        display: 'flex',
-        flexDirection: 'column',
-        padding: '0 10px 12px',
-        fontSize: 13,
-        color: 'var(--tx)'
-      }}
-    >
-      <div
-        className="drag"
-        style={{ height: 54, flexShrink: 0 }}
-      />
-      <div style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
-        <button
-          onClick={onSearch}
-          style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 8, height: 32, padding: '0 8px', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--panel)', color: 'var(--tx3)', textAlign: 'left' }}
-        >
-          <Icon name="search" size={17} />
-          <span style={{ flex: 1 }}>Search</span>
-          <Kbd>⌘K</Kbd>
-        </button>
-        <button
-          onClick={onNew}
-          title="New session (⌘N)"
-          aria-label="New session"
-          style={{ flexShrink: 0, width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--panel)', cursor: 'pointer' }}
-        >
-          <Icon name="add" size={18} color="var(--tx2)" />
-        </button>
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-        {work.map((it) => (
-          <Row key={it.id} item={it} active={current === it.id} onSelect={onSelect} />
+    <aside style={{ flexShrink: 0, height: '100%', display: 'flex', fontSize: 13, color: 'var(--tx)' }}>
+      <nav aria-label="Pages" style={{ width: 64, flexShrink: 0, background: 'var(--rail)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '0 0 12px' }}>
+        <div className="drag" style={{ height: 52, alignSelf: 'stretch', flexShrink: 0 }} />
+        {items.map((it) => (
+          <RailButton key={it.label} item={it} active={isActive(it)} onSelect={onSelect} />
         ))}
-        {workItem && <Row item={workItem} active={isWorkPage(current)} onSelect={onSelect} />}
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 1, marginTop: 1 }}>
-        <Row item={contextItem} active={isContextPage(current)} onSelect={onSelect} />
-      </div>
-      <div style={{ flex: 1 }} />
-      <LiveBlock sessions={sessions} openIds={active === 'session' ? openSessionIds : []} onOpen={onOpenSession} onAllow={onAllow} onAll={() => onSelect('sessions')} />
-      <LimitMeter onOpen={() => onSelect('overview')} />
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 9,
-          padding: '10px 8px 0',
-          marginTop: 8,
-          borderTop: '1px solid var(--line)'
-        }}
-      >
-        <svg width="24" height="24" viewBox="100 100 824 824" aria-hidden="true" style={{ display: 'block', flexShrink: 0 }}>
-          <defs>
-            <linearGradient id="kokpit-logo-bg" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#2A2A28" />
-              <stop offset="1" stopColor="#151514" />
-            </linearGradient>
-          </defs>
-          <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#kokpit-logo-bg)" />
-          <rect x="100.5" y="100.5" width="823" height="823" rx="185" fill="none" stroke="#fff" strokeOpacity=".08" strokeWidth="3" />
-          <g transform="translate(228.75 228.75) scale(5.665)">
-            <circle cx="50" cy="50" r="38" fill="none" stroke="#3A3A37" strokeWidth="9" strokeLinecap="round" strokeDasharray="179 239" transform="rotate(135 50 50)" />
-            <circle cx="50" cy="50" r="38" fill="none" stroke="#ECEBE7" strokeWidth="9" strokeLinecap="round" strokeDasharray="112 239" transform="rotate(135 50 50)" />
-            <circle cx="50" cy="50" r="9" fill="#E9B257" />
-          </g>
-        </svg>
-        <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, letterSpacing: '-.01em' }}>Kokpit</span>
+        <span style={{ flex: 1 }} />
         <KeepAwake />
         <button
           onClick={onToggleTheme}
-          title={`Theme: ${theme} · click to switch`}
+          data-tip={`Theme: ${theme}`}
           aria-label={`Theme: ${theme}. Switch theme`}
-          style={{ display: 'flex', borderRadius: 6, padding: 2 }}
-          className="menu-item"
+          style={{ position: 'relative', display: 'flex', borderRadius: 8, padding: 6 }}
+          className="menu-item rail-tip"
         >
-          <Icon name={theme === 'light' ? 'light_mode' : theme === 'dark' ? 'dark_mode' : 'contrast'} size={17} color="var(--tx3)" />
+          <Icon name={theme === 'light' ? 'light_mode' : theme === 'dark' ? 'dark_mode' : 'contrast'} size={19} color="var(--tx3)" />
         </button>
         <button
           onClick={() => onSelect('settings')}
-          title={counts.connectionWarning ? 'Settings · a connection needs attention (⌘,)' : 'Settings (⌘,)'}
+          data-tip={counts.connectionWarning ? 'Settings · a connection needs attention' : 'Settings'}
           aria-label={counts.connectionWarning ? 'Settings, a connection needs attention' : 'Settings'}
           aria-current={current === 'settings' ? 'page' : undefined}
-          className={current === 'settings' ? undefined : 'menu-item'}
-          style={{ position: 'relative', display: 'flex', borderRadius: 6, padding: 2, background: current === 'settings' ? 'var(--sel)' : undefined }}
+          className={current === 'settings' ? 'rail-tip' : 'menu-item rail-tip'}
+          style={{ position: 'relative', display: 'flex', borderRadius: 8, padding: 6, background: current === 'settings' ? 'var(--sel)' : undefined }}
         >
-          <Icon name="settings" size={17} color={current === 'settings' ? 'var(--tx)' : 'var(--tx3)'} />
-          {counts.connectionWarning && <span style={{ position: 'absolute', top: 0, right: 0, width: 7, height: 7, borderRadius: '50%', background: 'var(--wait)', boxShadow: '0 0 0 2px var(--side)' }} />}
+          <Icon name="settings" size={19} color={current === 'settings' ? 'var(--tx)' : 'var(--tx3)'} />
+          {counts.connectionWarning && <span style={{ position: 'absolute', top: 0, right: 0, width: 7, height: 7, borderRadius: '50%', background: 'var(--wait)', boxShadow: '0 0 0 2px var(--rail)' }} />}
         </button>
+      </nav>
+      <div style={{ position: 'relative', width: 252, flexShrink: 0, background: 'var(--side)', borderRight: '1px solid var(--line)', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+        <span aria-hidden style={{ position: 'absolute', left: 0, top: 52, bottom: 0, width: 1, background: 'var(--line)' }} />
+        <div className="drag" style={{ height: 52, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6, padding: '0 10px 0 30px' }}>
+          <button className="no-drag" onClick={() => onSelect('sessions')} title="All sessions" style={{ fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>
+            Sessions
+          </button>
+          <span style={{ flex: 1 }} />
+          <button
+            onClick={onNew}
+            title="New session"
+            aria-label="New session"
+            className="menu-item no-drag"
+            style={{ width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 7, cursor: 'pointer' }}
+          >
+            <Icon name="edit_square" size={18} color="var(--tx2)" />
+          </button>
+        </div>
+        <button
+          onClick={onSearch}
+          style={{ margin: '0 12px 10px', display: 'flex', alignItems: 'center', gap: 6, height: 28, padding: '0 8px', borderRadius: 7, background: 'var(--hover)', color: 'var(--tx3)', textAlign: 'left', flexShrink: 0 }}
+        >
+          <Icon name="search" size={16} />
+          <span style={{ flex: 1 }}>Search</span>
+        </button>
+        <SessionList sessions={sessions} openIds={active === 'session' ? openSessionIds : []} onOpen={onOpenSession} onAllow={onAllow} actions={actions} />
+        <div style={{ padding: '0 6px 10px' }}>
+          <LimitMeter onOpen={() => onSelect('overview')} />
+        </div>
       </div>
     </aside>
   )

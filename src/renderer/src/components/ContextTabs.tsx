@@ -10,5 +10,5 @@ function countOf(id: Page, counts: SidebarCounts): number | null {
 }
 
 export function ContextTabs({ active, counts, onSelect }: { active: Page; counts: SidebarCounts; onSelect: (p: Page) => void }) {
-  return <PageTabs title="Context" icon="tune" active={active} onSelect={onSelect} tabs={CONTEXT_TABS.map((t) => ({ ...t, count: countOf(t.id, counts) }))} />
+  return <PageTabs title="Context" active={active} onSelect={onSelect} tabs={CONTEXT_TABS.map((t) => ({ ...t, count: countOf(t.id, counts) }))} />
 }

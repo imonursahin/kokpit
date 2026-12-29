@@ -19,23 +19,10 @@ const OTHER = '__other__'
 
 const EFFORTS: RunnerEffort[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
-type Focus = 'repo' | 'path' | 'title' | 'prompt' | 'model' | 'effort' | 'mode' | null
+type Focus = 'path' | 'prompt' | null
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
-}
-
-function Field({ label, optional, hint, children }: { label: string; optional?: boolean; hint?: ReactNode; children: ReactNode }) {
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
-      <span style={{ fontSize: 12.5, fontWeight: 500 }}>
-        {label}
-        {optional && <span style={{ fontWeight: 400, color: 'var(--tx3)' }}> · optional</span>}
-      </span>
-      {children}
-      {hint && <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{hint}</span>}
-    </div>
-  )
 }
 
 const JIRA_KEY = /\b[A-Z][A-Z0-9]+-\d+\b/
@@ -157,36 +144,15 @@ export function NewSessionDialog({
     }
   }
 
-  const ring = (on: boolean): CSSProperties =>
-    on ? { border: '1px solid var(--tx)', boxShadow: '0 0 0 3px var(--hover)' } : { border: '1px solid var(--line)' }
-  const box = (on: boolean): CSSProperties => ({
-    height: 36,
-    padding: '0 10px',
-    borderRadius: 8,
-    font: 'inherit',
-    fontSize: 13,
-    color: 'var(--tx)',
-    background: 'none',
-    outline: 'none',
-    minWidth: 0,
-    ...ring(on)
-  })
   const selected = repos.find((r) => r.root === repo)
+  const modelList = models.some((m) => m.id === model) ? models : [{ id: model, label: model }, ...models]
+  const willStart = !!prompt.trim() || pasted.count > 0
 
   return (
     <div
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
       className="overlay"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 50,
-        background: 'var(--scrim)',
-        display: 'flex',
-        alignItems: 'flex-start',
-        justifyContent: 'center',
-        paddingTop: 120
-      }}
+      style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'var(--scrim)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: 110 }}
     >
       <div
         ref={boxRef}
@@ -194,262 +160,163 @@ export function NewSessionDialog({
         aria-modal
         aria-label="New session"
         onKeyDown={onKeyDown}
-        style={{
-          width: 560,
-          background: 'var(--panel)',
-          border: '1px solid var(--line)',
-          borderRadius: 14,
-          boxShadow: 'var(--pop)',
-          display: 'flex',
-          flexDirection: 'column'
-        }}
+        style={{ width: 620, maxWidth: 'calc(100vw - 40px)', background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 14, boxShadow: 'var(--pop)', display: 'flex', flexDirection: 'column' }}
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            padding: '18px 20px 16px'
-          }}
-        >
-          <span style={{ fontSize: 16, fontWeight: 600 }}>New session</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px 10px 18px' }}>
+          <span className="tint-tile" style={{ '--h': 255, width: 28, height: 28, borderRadius: 8, display: 'grid', placeItems: 'center', flexShrink: 0 } as CSSProperties}>
+            <Icon name="add_comment" size={16} />
+          </span>
+          <input
+            aria-label="Title"
+            className="bare"
+            value={title}
+            maxLength={120}
+            placeholder="New session"
+            title="Title, optional. Leave empty and Claude names it."
+            onChange={(e) => setTitle(e.target.value)}
+            style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 600, color: 'var(--tx)', background: 'none', border: 0, outline: 'none' }}
+          />
           {jiraKey && (
-            <span
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                height: 24,
-                padding: '0 8px',
-                border: '1px solid var(--line)',
-                borderRadius: 6,
-                background: 'var(--panel)'
-              }}
-            >
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6, height: 24, padding: '0 8px', border: '1px solid var(--line)', borderRadius: 6, flexShrink: 0 }}>
               <Icon name="task_alt" size={14} color="var(--run)" />
               <span style={{ font: `500 11.5px/1 ${MONO}`, color: 'var(--tx)' }}>{jiraKey}</span>
             </span>
           )}
-          <span style={{ flex: 1 }} />
-          <button onClick={onClose} aria-label="Close" title="Close" className="menu-item" style={{ display: 'flex', padding: 4, borderRadius: 6, cursor: 'pointer' }}>
+          <button onClick={onClose} aria-label="Close" title="Close" className="menu-item" style={{ display: 'flex', padding: 4, borderRadius: 6, cursor: 'pointer', flexShrink: 0 }}>
             <Icon name="close" size={18} color="var(--tx3)" />
           </button>
         </div>
-        <div
-          style={{
-            padding: '0 20px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 16
-          }}
-        >
-          {onOpenExisting && existing.list.length > 0 && (
-            <div role="note" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '10px 12px', border: '1px solid var(--line)', borderRadius: 10, background: 'var(--hover)' }}>
-              <span style={{ fontSize: 12.5, color: 'var(--tx2)' }}>
-                {existing.key} already has {existing.list.length === 1 ? 'a session' : `${existing.list.length} sessions`}. Continue there instead of starting over?
-              </span>
-              {existing.list.map((s) => (
-                <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                  <Status status={s.status} />
-                  <span style={{ flex: 1, minWidth: 0, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.title}</span>
-                  <span style={{ flexShrink: 0, fontSize: 12, color: 'var(--tx3)' }}>{s.time}</span>
-                  <button
-                    onClick={() => onOpenExisting(s.id)}
-                    style={{ flexShrink: 0, height: 26, padding: '0 10px', borderRadius: 6, border: '1px solid var(--line)', background: 'var(--panel)', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}
-                  >
-                    Open
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-          <Field label="Repository" hint={selected && <span style={{ fontFamily: MONO }}>{selected.root}</span>}>
-            <select
-              aria-label="Repository"
-              value={repo}
-              onFocus={() => setFocus('repo')}
+
+        {onOpenExisting && existing.list.length > 0 && (
+          <div role="note" style={{ display: 'flex', flexDirection: 'column', gap: 4, margin: '0 16px 10px', padding: '8px 10px 8px 12px', borderLeft: `2px solid var(--wait-tx)`, borderRadius: '2px 8px 8px 2px', background: 'var(--hover)' }}>
+            <span style={{ fontSize: 12.5, color: 'var(--tx2)' }}>
+              {existing.key} already has {existing.list.length === 1 ? 'a session' : `${existing.list.length} sessions`}. Continue there instead of starting over?
+            </span>
+            {existing.list.map((s) => (
+              <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, minHeight: 28 }}>
+                <Status status={s.status} />
+                <span style={{ flex: 1, minWidth: 0, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.title}</span>
+                <span style={{ flexShrink: 0, fontSize: 12, color: 'var(--tx3)' }}>{s.time}</span>
+                <button onClick={() => onOpenExisting(s.id)} className="menu-item" style={{ flexShrink: 0, height: 24, padding: '0 9px', borderRadius: 6, border: '1px solid var(--line)', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
+                  Open
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div style={{ margin: '0 16px', border: `1px solid ${focus === 'prompt' ? 'var(--tx3)' : 'var(--line)'}`, borderRadius: 8, background: 'var(--bg)', transition: 'border-color .12s' }}>
+          <div style={{ position: 'relative' }}>
+            {pasted.tray && <div style={{ padding: '10px 12px 0' }}>{pasted.tray}</div>}
+            {slash.menu}
+            {mention.menu}
+            <textarea
+              ref={promptRef}
+              autoFocus
+              aria-label="Prompt"
+              rows={6}
+              placeholder="What should Claude do? Type / for commands, @ for files, paste a screenshot."
+              value={prompt}
+              onFocus={() => setFocus('prompt')}
               onBlur={() => setFocus(null)}
+              onPaste={pasted.onPaste}
+              {...fileDropProps((v) => {
+                setError(null)
+                setPrompt(v)
+              })}
+              onKeyDown={(e) => {
+                if (!slash.onKeyDown(e)) mention.onKeyDown(e)
+              }}
               onChange={(e) => {
                 setError(null)
-                setRepo(e.target.value)
+                setPrompt(e.target.value)
               }}
-              style={box(focus === 'repo')}
-            >
+              style={{ display: 'block', width: '100%', boxSizing: 'border-box', minHeight: 132, padding: '12px 14px', border: 0, borderRadius: 8, font: 'inherit', fontSize: 13.5, lineHeight: 1.55, color: 'var(--tx)', background: 'none', outline: 'none', resize: 'none', userSelect: 'text' }}
+            />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, padding: '8px 10px', borderTop: '1px solid var(--line-soft)' }}>
+            <ChipSelect icon="folder" label="Repository" text={selected?.name ?? 'Other folder'} title={selected?.root} value={repo} onChange={(v) => {
+              setError(null)
+              setRepo(v)
+            }}>
               {repos.map((r) => (
                 <option key={r.root} value={r.root}>
                   {r.name} — {r.root}
                 </option>
               ))}
               <option value={OTHER}>Other folder…</option>
-            </select>
-            {repo === OTHER && (
-              <input
-                aria-label="Folder path"
-                className="bare"
-                spellCheck={false}
-                placeholder="/Users/you/code/project"
-                value={path}
-                onFocus={() => setFocus('path')}
-                onBlur={() => setFocus(null)}
-                onChange={(e) => {
-                  setError(null)
-                  setPath(e.target.value)
-                }}
-                style={{ ...box(focus === 'path'), font: `13px/1 ${MONO}` }}
-              />
-            )}
-          </Field>
-          <Field label="Title" optional hint="Shown in bold in the session list. Leave empty and Claude names it.">
-            <input
-              aria-label="Title"
-              value={title}
-              maxLength={120}
-              placeholder="e.g. Fix webhook retries"
-              onFocus={() => setFocus('title')}
-              onBlur={() => setFocus(null)}
-              onChange={(e) => setTitle(e.target.value)}
-              style={box(focus === 'title')}
-            />
-          </Field>
-          <Field
-            label="Prompt"
-            optional
-            hint={
-              error ? (
-                <span style={{ color: 'var(--err)' }}>{error}</span>
-              ) : prompt.trim() || pasted.count ? (
-                'Claude starts on this right away.'
-              ) : (
-                'Leave it empty to open the session and write your first message there.'
-              )
-            }
-          >
-            <div style={{ position: 'relative' }}>
-              {pasted.tray && <div style={{ marginBottom: 8 }}>{pasted.tray}</div>}
-              {slash.menu}
-              {mention.menu}
-              <textarea
-                ref={promptRef}
-                autoFocus
-                aria-label="Prompt"
-                rows={5}
-                placeholder="What should Claude do?"
-                value={prompt}
-                onFocus={() => setFocus('prompt')}
-                onBlur={() => setFocus(null)}
-                onPaste={pasted.onPaste}
-                {...fileDropProps((v) => {
-                  setError(null)
-                  setPrompt(v)
-                })}
-                onKeyDown={(e) => {
-                  if (!slash.onKeyDown(e)) mention.onKeyDown(e)
-                }}
-                onChange={(e) => {
-                  setError(null)
-                  setPrompt(e.target.value)
-                }}
-                style={{
-                  display: 'block',
-                  width: '100%',
-                  boxSizing: 'border-box',
-                  minHeight: 110,
-                  padding: '9px 10px',
-                  borderRadius: 8,
-                  font: 'inherit',
-                  fontSize: 13,
-                  lineHeight: 1.5,
-                  color: 'var(--tx)',
-                  background: 'none',
-                  outline: 'none',
-                  resize: 'none',
-                  userSelect: 'text',
-                  ...ring(focus === 'prompt')
-                }}
-              />
-            </div>
-          </Field>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
-            <Field label="Model">
-              <select
-                aria-label="Model"
-                value={model}
-                onFocus={() => setFocus('model')}
-                onBlur={() => setFocus(null)}
-                onChange={(e) => setModel(e.target.value)}
-                style={box(focus === 'model')}
-              >
-                {(models.some((m) => m.id === model) ? models : [{ id: model, label: model }, ...models]).map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Effort">
-              <select
-                aria-label="Effort"
-                value={effort}
-                onFocus={() => setFocus('effort')}
-                onBlur={() => setFocus(null)}
-                onChange={(e) => setEffort(e.target.value as RunnerEffort)}
-                style={box(focus === 'effort')}
-              >
-                {EFFORTS.map((x) => (
-                  <option key={x} value={x}>
-                    {x}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Mode">
-              <select
-                aria-label="Mode"
-                value={mode}
-                onFocus={() => setFocus('mode')}
-                onBlur={() => setFocus(null)}
-                onChange={(e) => setMode(e.target.value as RunnerMode)}
-                style={box(focus === 'mode')}
-              >
-                {MODES.map((m) => (
-                  <option key={m} value={m}>
-                    {MODE_LABELS[m]}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            </ChipSelect>
+            <span style={{ flex: 1 }} />
+            <ChipSelect icon="auto_awesome" label="Model" text={modelList.find((m) => m.id === model)?.label ?? model} value={model} onChange={setModel}>
+              {modelList.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </ChipSelect>
+            <ChipSelect icon="psychology" label="Effort" text={effort} value={effort} onChange={(v) => setEffort(v as RunnerEffort)}>
+              {EFFORTS.map((x) => (
+                <option key={x} value={x}>
+                  {x}
+                </option>
+              ))}
+            </ChipSelect>
+            <ChipSelect icon="shield" label="Mode" text={MODE_LABELS[mode]} value={mode} onChange={(v) => setMode(v as RunnerMode)}>
+              {MODES.map((m) => (
+                <option key={m} value={m}>
+                  {MODE_LABELS[m]}
+                </option>
+              ))}
+            </ChipSelect>
           </div>
         </div>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: 20,
-            marginTop: 4
-          }}
-        >
-          <span style={{ flex: 1 }} />
-          <button
-            onClick={onClose}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              height: 32,
-              padding: '0 12px',
-              borderRadius: 7,
-              fontSize: 12.5,
-              fontWeight: 500,
-              color: 'var(--tx2)'
-            }}
-          >
+
+        {repo === OTHER && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 16px 0', height: 34, padding: '0 10px', borderRadius: 8, border: `1px solid ${focus === 'path' ? 'var(--tx3)' : 'var(--line)'}` }}>
+            <Icon name="folder_open" size={16} color="var(--tx3)" />
+            <input
+              aria-label="Folder path"
+              className="bare"
+              spellCheck={false}
+              placeholder="/Users/you/code/project"
+              value={path}
+              onFocus={() => setFocus('path')}
+              onBlur={() => setFocus(null)}
+              onChange={(e) => {
+                setError(null)
+                setPath(e.target.value)
+              }}
+              style={{ flex: 1, minWidth: 0, font: `13px/1 ${MONO}`, background: 'none', border: 0, outline: 'none', color: 'var(--tx)' }}
+            />
+          </div>
+        )}
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '14px 16px 16px' }}>
+          <span role={error ? 'alert' : undefined} style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: error ? 'var(--err)' : 'var(--tx3)' }}>
+            {error && <Icon name="error" size={14} color="var(--err)" />}
+            {error ?? (willStart ? 'Claude starts on this right away.' : 'Leave it empty to open the session and write your first message there.')}
+          </span>
+          <button onClick={onClose} className="menu-item" style={{ display: 'inline-flex', alignItems: 'center', height: 32, padding: '0 12px', borderRadius: 7, fontSize: 12.5, fontWeight: 500, color: 'var(--tx2)' }}>
             Cancel
           </button>
-          <PrimaryButton hint="⌘↵" onClick={submit} style={{ borderRadius: 7, fontSize: 12.5, opacity: busy ? 0.6 : 1 }}>
-            {busy ? 'Starting…' : prompt.trim() || pasted.count ? 'Start session' : 'Open session'}
+          <PrimaryButton onClick={submit} style={{ borderRadius: 7, fontSize: 12.5, opacity: busy ? 0.6 : 1 }}>
+            {busy ? 'Starting…' : willStart ? 'Start session' : 'Open session'}
           </PrimaryButton>
         </div>
       </div>
     </div>
+  )
+}
+
+function ChipSelect({ icon, label, text, title, value, onChange, children }: { icon: string; label: string; text: string; title?: string; value: string; onChange: (v: string) => void; children: ReactNode }) {
+  return (
+    <label className="menu-item" title={title ?? label} style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 8px', borderRadius: 7, fontSize: 12.5, color: 'var(--tx2)', cursor: 'pointer', maxWidth: 220, minWidth: 0 }}>
+      <Icon name={icon} size={15} color="var(--tx3)" />
+      <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{text}</span>
+      <Icon name="expand_more" size={15} color="var(--tx3)" />
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', width: '100%' }}>
+        {children}
+      </select>
+    </label>
   )
 }

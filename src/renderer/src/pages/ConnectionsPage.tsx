@@ -224,7 +224,7 @@ function ConnectionCard({ c, onSet, actions }: { c: Connection; onSet?: (status:
   }
   const showForm = !connected || open
   return (
-    <div style={{ border: `1px solid ${expired ? 'var(--wait-line)' : 'var(--line)'}`, borderRadius: 12, overflow: 'hidden' }}>
+    <div style={{ border: `1px solid ${expired ? 'var(--wait-line)' : 'var(--line)'}`, borderRadius: 8, overflow: 'hidden' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '16px 18px' }}>
         <span
           className="ms"
@@ -252,7 +252,7 @@ function ConnectionCard({ c, onSet, actions }: { c: Connection; onSet?: (status:
           <span style={{ fontSize: 12.5, color: 'var(--tx3)' }}>{c.description}</span>
         </div>
         {expired && !actions && (
-          <PrimaryButton hint="↵" onClick={() => onSet?.('connected')} style={ACTION}>
+          <PrimaryButton onClick={() => onSet?.('connected')} style={ACTION}>
             Reconnect {c.name}
           </PrimaryButton>
         )}

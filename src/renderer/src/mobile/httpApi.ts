@@ -134,6 +134,7 @@ export function httpApi(token: string, on: { unpaired: () => void; connected: (u
     subagentDetail: (id: string, agentId: string) => call('sessions:subagent', id, agentId),
     workflowRun: (id: string, runId: string) => call('sessions:workflow', id, runId),
     taskOutput: (id: string, taskId: string) => call('sessions:taskOutput', id, taskId),
+    gateAsk: (id: string) => call('sessions:gateAsk', id),
     toolImage: (id: string, toolUseId: string, index: number) => call('sessions:toolImage', id, toolUseId, index),
     renameSession: (id: string, title: string) => call('sessions:rename', id, title),
     mentionFiles: (cwd: string, query: string) => call('files:mention', cwd, query),

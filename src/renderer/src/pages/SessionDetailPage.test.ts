@@ -45,6 +45,20 @@ test('a background shell that redirects its output names the file it writes to',
   expect(redirectTarget('npm run dev')).toBe('')
 })
 
+test('skill and workflow steps stay visible in a collapsed work block', async () => {
+  const { isPinnedStep } = await import('@/components/StepRow')
+  expect(isPinnedStep({ kind: 'read', label: 'Skill', target: 'gate:run' })).toBe(true)
+  expect(isPinnedStep({ kind: 'command', label: 'Workflow', target: 'gate', workflow: { runId: 'r', name: 'gate' } })).toBe(true)
+  expect(isPinnedStep({ kind: 'command', label: 'Ran', target: 'ls' })).toBe(false)
+})
+
+test('a gate card button writes a reply that names the hold for Claude', async () => {
+  const { gateReply } = await import('./SessionDetailPage')
+  const hold = { id: 'finding:1edc1b4baef801350207', target: 'finding', text: 'Retry hides a failure', kinds: ['defer'] }
+  expect(gateReply(hold, 'defer')).toBe('Gate finding 1edc1b4baef8 ("Retry hides a failure"): defer. Gerekçe: ')
+  expect(gateReply({ ...hold, id: 'ac:d9b68c88393d23fd', target: 'ac' }, 'dispute')).toBe('Gate AC d9b68c88393d ("Retry hides a failure"): dispute. Gerekçe: ')
+})
+
 test('every Claude message stays in the conversation and only tools and thinking go into work blocks', async () => {
   const { groupParts } = await import('./SessionDetailPage')
   const step = { kind: 'command', label: 'Ran', target: 'ls', state: 'done' } as never

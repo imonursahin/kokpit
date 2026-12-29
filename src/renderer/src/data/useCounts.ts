@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { CalendarEvent } from '@shared/integrations'
-import { meetingState, type MeetingState } from '@shared/meetings'
+import { bannerMeeting, meetingState, type MeetingState } from '@shared/meetings'
 
 export { meetingState }
 import { LIBRARY_KINDS, type LibraryKind } from '@shared/library'
 
-export type ConfigCounts = Record<LibraryKind, number> & { jira: number; prs: number | null; prReviews: number; connectionWarning: boolean; jiraConnected: boolean; githubConnected: boolean; calendar: boolean; plugins: number | null; meetings: number; meeting?: MeetingState }
+export type ConfigCounts = Record<LibraryKind, number> & { jira: number; prs: number | null; prReviews: number; connectionWarning: boolean; jiraConnected: boolean; githubConnected: boolean; calendar: boolean; plugins: number | null; meetings: number; meeting?: MeetingState; upcoming?: ReturnType<typeof bannerMeeting> }
 
 export const PLUGINS_CHANGED = 'kokpit:plugins-active'
 
@@ -136,5 +136,10 @@ export function useConfigCounts(page: string, refreshMinutes = 1, includeDraftRe
     }
   }, [api])
 
-  return { ...counts, meetings: meetingsLeft(today, now), meeting: counts.calendar ? meetingState(today, now, reminderMinutes) : undefined }
+  return {
+    ...counts,
+    meetings: meetingsLeft(today, now),
+    meeting: counts.calendar ? meetingState(today, now, reminderMinutes) : undefined,
+    upcoming: counts.calendar ? bannerMeeting(today, now, reminderMinutes) : undefined
+  }
 }

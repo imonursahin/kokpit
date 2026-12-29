@@ -39,8 +39,8 @@ export function DiffFileHeader({
         display: 'flex',
         alignItems: 'center',
         gap: 10,
-        height: expanded ? 40 : 34,
-        padding: '0 16px',
+        height: expanded ? 40 : 46,
+        padding: expanded ? '0 16px' : '0 14px',
         background: expanded ? 'var(--bg)' : f.active ? 'var(--sel)' : 'transparent',
         borderBottom: '1px solid var(--line-soft)',
         fontSize: 12.5,
@@ -72,19 +72,17 @@ export function DiffFileHeader({
         {f.included && <Icon name="check" size={13} weight={600} color="var(--inv)" />}
       </button>
       <span style={{ font: "600 10.5px/1 'Geist Mono',monospace", color: BADGE[f.change], width: 9, flexShrink: 0 }}>{f.change}</span>
-      <span
-        style={{
-          font: "12px/1.2 'Geist Mono',monospace",
-          minWidth: 0,
-          whiteSpace: 'nowrap',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          opacity: f.included ? 1 : 0.5
-        }}
-      >
-        <span style={{ color: 'var(--tx3)' }}>{dir}</span>
-        <span style={{ color: 'var(--tx)' }}>{name}</span>
-      </span>
+      {expanded ? (
+        <span style={{ font: "12px/1.2 'Geist Mono',monospace", minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <span style={{ color: 'var(--tx3)' }}>{dir}</span>
+          <span style={{ color: 'var(--tx)' }}>{name}</span>
+        </span>
+      ) : (
+        <span title={f.path} style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span style={{ fontSize: 13, fontWeight: f.active ? 600 : 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>
+          {dir && <span style={{ font: "11px/1.2 'Geist Mono',monospace", color: 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{dir.replace(/\/$/, '')}</span>}
+        </span>
+      )}
       {f.test && (
         <span
           style={{

@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react'
+import { PageHeader } from '@/components/PageHeader'
 import type { CalendarEvent, CalendarRange } from '@shared/integrations'
 import { calendarRange } from '@shared/calendarRange'
 import { Icon, PrimaryButton } from '@/components/primitives'
@@ -112,16 +113,20 @@ function UpNext({ e, nowMs }: { e: CalendarEvent; nowMs: number }) {
   const min = Math.max(0, Math.ceil(((live ? Date.parse(e.end) : Date.parse(e.start)) - nowMs) / 60_000))
   const left = min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${min % 60 ? ` ${min % 60}m` : ''}`
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 14, margin: '0 28px 14px', padding: '12px 16px', border: '1px solid var(--line)', borderRadius: 12, background: live ? 'var(--ok-bg)' : 'var(--bg)' }}>
-      <span style={{ fontSize: 11.5, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '.04em', color: live ? 'var(--ok)' : 'var(--tx3)' }}>{live ? 'Now' : 'Up next'}</span>
-      <span className="selectable" style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+    <div
+      role="status"
+      style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '0 28px 14px', minHeight: 40, padding: '5px 8px 5px 12px', borderLeft: `2px solid ${live ? 'var(--ok)' : 'var(--run)'}`, borderRadius: '2px 8px 8px 2px', background: 'var(--hover)', fontSize: 12.5 }}
+    >
+      <Icon name="videocam" size={16} color={live ? 'var(--ok)' : 'var(--run)'} />
+      <span style={{ fontWeight: 600, whiteSpace: 'nowrap', color: live ? 'var(--ok)' : 'var(--run)' }}>{live ? `${left} left` : `In ${left}`}</span>
+      <span className="selectable" style={{ flex: 1, minWidth: 0, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
         {e.title}
       </span>
-      <span style={{ fontSize: 12.5, color: 'var(--tx2)', whiteSpace: 'nowrap' }}>
-        {time(e.start)}–{time(e.end)} · {live ? `${left} left` : `in ${left}`}
+      <span style={{ color: 'var(--tx3)', whiteSpace: 'nowrap' }}>
+        {time(e.start)}–{time(e.end)}
       </span>
       {e.meetUrl && (
-        <PrimaryButton onClick={() => window.open(e.meetUrl, '_blank')} style={{ height: 28, borderRadius: 7, fontSize: 12.5 }}>
+        <PrimaryButton small onClick={() => window.open(e.meetUrl, '_blank')}>
           Join
         </PrimaryButton>
       )}
@@ -144,6 +149,7 @@ function EventRow({ e, nowMs, nowFraction }: { e: CalendarEvent; nowMs: number; 
   const open = (url: string) => window.open(url, '_blank')
   return (
     <div
+      className="hover-row"
       style={{
         display: 'grid',
         gridTemplateColumns: '120px 1fr auto',
@@ -195,11 +201,11 @@ function EventRow({ e, nowMs, nowFraction }: { e: CalendarEvent; nowMs: number; 
           <button
             aria-label="Open in Google Calendar"
             title="Open in Google Calendar"
-            className="menu-item"
+            className="menu-item row-actions"
             onClick={() => open(e.url)}
-            style={{ display: 'flex', alignItems: 'center', height: 28, padding: '0 8px', borderRadius: 7, border: '1px solid var(--line)', cursor: 'pointer' }}
+            style={{ display: 'flex', alignItems: 'center', height: 28, padding: '0 6px', borderRadius: 7, cursor: 'pointer' }}
           >
-            <Icon name="open_in_new" size={15} color="var(--tx2)" />
+            <Icon name="open_in_new" size={15} color="var(--tx3)" />
           </button>
         )}
       </span>
@@ -286,21 +292,7 @@ export function CalendarPage({ onConnect }: { onConnect: () => void }) {
 
   return (
     <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--panel)' }}>
-      <div className="drag" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '22px 28px 4px' }}>
-        <h1 style={{ margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: '-.01em' }}>Calendar</h1>
-        <span style={{ flex: 1 }} />
-        {tab('day', 'Day')}
-        {tab('week', 'Week')}
-        <button
-          aria-label="Refresh"
-          className="menu-item"
-          onClick={() => setAttempt((a) => a + 1)}
-          style={{ display: 'flex', alignItems: 'center', height: 28, padding: '0 8px', borderRadius: 7, border: '1px solid var(--line)', cursor: 'pointer' }}
-        >
-          <Icon name="refresh" size={17} color="var(--tx2)" />
-        </button>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 28px 12px' }}>
+      <PageHeader title="Calendar" meta={rangeTitle(range, offset, now)}>
         <button aria-label="Previous" className="menu-item" onClick={() => setOffset((o) => o - 1)} style={{ display: 'flex', alignItems: 'center', height: 28, padding: '0 6px', borderRadius: 7, border: '1px solid var(--line)', cursor: 'pointer' }}>
           <Icon name="chevron_left" size={18} color="var(--tx2)" />
         </button>
@@ -314,10 +306,18 @@ export function CalendarPage({ onConnect }: { onConnect: () => void }) {
         >
           Today
         </button>
-        <span style={{ fontSize: 14, fontWeight: 600, marginLeft: 6 }}>{rangeTitle(range, offset, now)}</span>
-        <span style={{ flex: 1 }} />
-        <span style={{ fontSize: 12, color: 'var(--tx3)' }}>← → to move · T for today</span>
-      </div>
+        {tab('day', 'Day')}
+        {tab('week', 'Week')}
+        <button
+          aria-label="Refresh"
+          className="menu-item"
+          onClick={() => setAttempt((a) => a + 1)}
+          style={{ display: 'flex', alignItems: 'center', height: 28, padding: '0 8px', borderRadius: 7, border: '1px solid var(--line)', cursor: 'pointer' }}
+        >
+          <Icon name="refresh" size={17} color="var(--tx2)" />
+        </button>
+      </PageHeader>
+      <div style={{ height: 12, flexShrink: 0 }} />
       {upNext && <UpNext e={upNext} nowMs={now} />}
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto', paddingBottom: 24, borderTop: '1px solid var(--line)' }}>
         {!connected ? (
