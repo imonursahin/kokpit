@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { describeRepeat, isDue, isReadOnlyTool, itemTitle, nextFor, nextRun, parseItems, reusableSession, sanitizeSchedule, type Repeat, type Schedule } from './schedules'
+import { describeRepeat, isDue, isReadOnlyTool, itemLabel, itemPrompt, itemTitle, nextFor, nextRun, parseItems, reusableSession, runLabel, sanitizeSchedule, type Repeat, type Schedule } from './schedules'
 
 const at = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi)
 
@@ -30,7 +30,14 @@ test('check output becomes unique item lines and NONE means nothing', () => {
   expect(parseItems('  pr/1 Fix login \n\npr/1 Fix the login page\r\npr/2\n')).toEqual(['pr/1 Fix login', 'pr/2'])
   expect(parseItems('NONE')).toEqual([])
   expect(parseItems('x'.repeat(400))[0]).toHaveLength(300)
-  expect(itemTitle('PR reviews', 'https://github.com/org/repo/pull/12345 Fix the very long title of this pull request')).toHaveLength(80)
+  expect(itemLabel('https://github.com/org/web-app/pull/561')).toBe('web-app #561')
+  expect(itemPrompt('Review', ['pr/1'])).toBe('Review\n\nItem: pr/1')
+  expect(itemPrompt('Review', ['pr/1', 'pr/2'])).toBe('Review\n\nItems:\n- pr/1\n- pr/2')
+  expect(runLabel({ scheduleId: 'a', at: '', items: ['https://github.com/o/web/pull/1', 'https://github.com/o/api/pull/2'] })).toBe('2 items: web #1, api #2')
+  expect(runLabel({ scheduleId: 'a', at: '' })).toBeUndefined()
+  expect(itemLabel('HighErrorRate@checkout-api firing')).toBe('HighErrorRate@checkout-api firing')
+  expect(itemTitle('PR reviews', 'https://github.com/org/repo/pull/12345')).toBe('PR reviews · repo #12345')
+  expect(itemTitle('Alerts', `alert-1 ${'x'.repeat(100)}`)).toHaveLength(80)
 })
 
 test('a check may only use tools that read', () => {

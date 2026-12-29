@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import type { LibraryRepo } from '@shared/library'
 import { MODE_LABELS, MODES, type RunnerEffort, type RunnerMode } from '@shared/runner'
-import { DAY_NAMES, describeRepeat, minSeconds, nextRun, type Check, type Repeat, type ScheduleCheck, type ScheduleInput, type ScheduleRun, type ScheduleView } from '@shared/schedules'
+import { DAY_NAMES, describeRepeat, minSeconds, runLabel, nextRun, type Check, type Repeat, type ScheduleCheck, type ScheduleInput, type ScheduleRun, type ScheduleView } from '@shared/schedules'
 import { relativeTime } from '@shared/time'
 import { PageHeader } from '@/components/PageHeader'
 import { Banner, Toast } from '@/components/Banner'
@@ -121,6 +121,39 @@ function LastRun({ run, running, check, checks, nowMs }: { run?: ScheduleRun; ru
       <span style={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, background: run.error ? 'var(--err)' : 'var(--ok)' }} />
       <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{run.error ? `Failed · ${relativeTime(run.at, nowMs)}` : relativeTime(run.at, nowMs)}</span>
     </span>
+  )
+}
+
+let lastPicked: string | undefined
+
+function RunList({ runs, unread, nowMs, onOpen }: { runs: ScheduleRun[]; unread?: ReadonlySet<string>; nowMs: number; onOpen: (id: string) => void }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column' }}>
+      {runs.map((r) => {
+        const fresh = !!r.sessionId && !!unread?.has(r.sessionId)
+        const label = runLabel(r)
+        return (
+          <div key={`${r.at}-${r.item ?? ''}`} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32, borderBottom: '1px solid var(--line-soft)', fontSize: 12.5 }}>
+            <span title={fresh ? 'New result' : undefined} style={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, background: r.error ? 'var(--err)' : fresh ? 'var(--run)' : 'var(--ok)' }} />
+            {label ? (
+              <span title={(r.items ?? [r.item]).join('\n')} style={{ flex: 1, minWidth: 0, fontWeight: fresh ? 600 : 400, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {label}
+              </span>
+            ) : (
+              <span style={{ flexShrink: 0 }}>{whenLabel(r.at, nowMs)}</span>
+            )}
+            <span style={{ flex: label ? '0 0 auto' : 1, minWidth: 0, color: r.error ? 'var(--err)' : 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={r.error}>
+              {r.error ?? (label ? relativeTime(r.at, nowMs) : r.manual ? 'started by hand' : '')}
+            </span>
+            {r.sessionId && (
+              <button onClick={() => r.sessionId && onOpen(r.sessionId)} className="menu-item" style={{ padding: '2px 8px', borderRadius: 6, fontSize: 12, color: 'var(--tx2)', cursor: 'pointer' }}>
+                Open
+              </button>
+            )}
+          </div>
+        )
+      })}
+    </div>
   )
 }
 
@@ -307,14 +340,27 @@ export function SchedulesPage({ onOpenSession, unread }: { onOpenSession: (id: s
   }, [api, load])
 
   const current = draft?.id ? list?.find((s) => s.id === draft.id) : undefined
+  const [restored, setRestored] = useState(false)
+  useEffect(() => {
+    if (restored || !list) return
+    setRestored(true)
+    const s = lastPicked ? list.find((x) => x.id === lastPicked) : undefined
+    if (s) setDraft(toDraft(s, repos))
+  }, [restored, list, repos])
   const preview = useMemo(() => (draft && draft.enabled ? nextRun(draft.repeat, new Date(nowMs)) : null), [draft, nowMs])
 
   const pick = (s: ScheduleView) => {
+    lastPicked = s.id
     setDraft(toDraft(s, repos))
     setError(null)
     setConfirmDelete(false)
   }
+  const close = () => {
+    lastPicked = undefined
+    setDraft(null)
+  }
   const startNew = () => {
+    lastPicked = undefined
     setDraft(blank(repos[0]?.root ?? OTHER))
     setError(null)
     setConfirmDelete(false)
@@ -382,6 +428,7 @@ export function SchedulesPage({ onOpenSession, unread }: { onOpenSession: (id: s
             const on = draft?.id === s.id
             const repo = repos.find((r) => r.root === s.cwd)?.name ?? s.cwd.split('/').pop() ?? s.cwd
             const fresh = s.runs.some((r) => r.sessionId && unread?.has(r.sessionId))
+            const many = new Set(s.runs.flatMap((r) => (r.sessionId ? [r.sessionId] : []))).size > 1
             return (
               <div
                 key={s.id}
@@ -411,11 +458,12 @@ export function SchedulesPage({ onOpenSession, unread }: { onOpenSession: (id: s
                 <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
                   {s.runs.find((r) => r.sessionId) && (
                     <button
-                      aria-label={`Open the session of ${s.name}`}
-                      title="Open the session"
+                      aria-label={many ? `Show the sessions of ${s.name}` : `Open the session of ${s.name}`}
+                      title={many ? 'Show its sessions' : 'Open the session'}
                       className={fresh ? 'menu-item' : 'row-actions menu-item'}
                       onClick={(e) => {
                         e.stopPropagation()
+                        if (many) return pick(s)
                         const id = s.runs.find((r) => r.sessionId)?.sessionId
                         if (id) onOpenSession(id)
                       }}
@@ -462,10 +510,10 @@ export function SchedulesPage({ onOpenSession, unread }: { onOpenSession: (id: s
               <Tile id={draft.id ?? 'new'} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{draft.name.trim() || (draft.id ? 'Untitled' : 'New schedule')}</div>
-                <div style={{ fontSize: 12, color: 'var(--tx3)' }}>{draft.checkKind !== 'none' ? 'Opens a session for each new item' : draft.reuse ? 'Runs in one session' : 'Opens a new session on each run'}</div>
+                <div style={{ fontSize: 12, color: 'var(--tx3)' }}>{draft.reuse ? 'Runs in one session' : draft.checkKind !== 'none' ? 'Opens a session for each new item' : 'Opens a new session on each run'}</div>
               </div>
               <Switch on={draft.enabled} label="Schedule on" onChange={(v) => patch({ enabled: v })} />
-              <button onClick={() => setDraft(null)} aria-label="Close" className="menu-item" style={{ display: 'flex', padding: 4, borderRadius: 6, cursor: 'pointer' }}>
+              <button onClick={close} aria-label="Close" className="menu-item" style={{ display: 'flex', padding: 4, borderRadius: 6, cursor: 'pointer' }}>
                 <Icon name="close" size={18} color="var(--tx3)" />
               </button>
             </div>
@@ -474,6 +522,11 @@ export function SchedulesPage({ onOpenSession, unread }: { onOpenSession: (id: s
                 <Banner tone="error" onDismiss={() => setError(null)}>
                   {error}
                 </Banner>
+              )}
+              {current && !current.reuse && current.runs.length > 0 && (
+                <Field label={`Sessions it opened · ${current.runs.length}`}>
+                  <RunList runs={current.runs} unread={unread} nowMs={nowMs} onOpen={onOpenSession} />
+                </Field>
               )}
               <Field label="Name">
                 <input aria-label="Name" value={draft.name} maxLength={80} placeholder="Morning Sentry check" onChange={(e) => patch({ name: e.target.value })} style={INPUT} />
@@ -519,7 +572,7 @@ export function SchedulesPage({ onOpenSession, unread }: { onOpenSession: (id: s
                   />
                 )}
               </Field>
-              <Field label={draft.checkKind === 'none' ? 'Message to Claude' : 'Then, for each new item'} hint={draft.checkKind === 'none' ? undefined : 'A session opens with this message and the item added at the end.'}>
+              <Field label={draft.checkKind === 'none' ? 'Message to Claude' : 'Then, with the new items'} hint={draft.checkKind === 'none' ? undefined : 'Claude gets this message with the new items listed at the end.'}>
                 <textarea
                   aria-label="Message to Claude"
                   value={draft.prompt}
@@ -529,15 +582,13 @@ export function SchedulesPage({ onOpenSession, unread }: { onOpenSession: (id: s
                 />
               </Field>
               <RepeatEditor repeat={draft.repeat} min={minSeconds(draft.checkKind === 'none' ? undefined : ({ kind: draft.checkKind } as Check))} onChange={(repeat) => patch({ repeat })} />
-              {draft.checkKind === 'none' && (
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <span style={{ fontSize: 12.5, fontWeight: 500 }}>Continue in the same session</span>
-                    <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{draft.reuse ? 'Every run goes to the session the first run opened, so the results pile up in one place.' : 'Every run opens a fresh session.'}</span>
-                  </div>
-                  <Switch on={draft.reuse} label="Continue in the same session" onChange={(v) => patch({ reuse: v })} />
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 500 }}>Continue in the same session</span>
+                  <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{draft.checkKind !== 'none' ? (draft.reuse ? 'New items go to one session as one message, so everything stays in one place.' : 'Every new item opens its own session.') : draft.reuse ? 'Every run goes to the session the first run opened, so the results pile up in one place.' : 'Every run opens a fresh session.'}</span>
                 </div>
-              )}
+                <Switch on={draft.reuse} label="Continue in the same session" onChange={(v) => patch({ reuse: v })} />
+              </div>
               {current?.check && current.lastCheck && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: current.lastCheck.error ? 'var(--err)' : 'var(--tx2)' }}>
                   <Icon name={current.lastCheck.error ? 'error' : 'manage_search'} size={16} color={current.lastCheck.error ? 'var(--err)' : 'var(--tx3)'} />
@@ -578,24 +629,9 @@ export function SchedulesPage({ onOpenSession, unread }: { onOpenSession: (id: s
                 <Icon name="event_upcoming" size={16} color="var(--run)" />
                 {!draft.enabled ? 'Paused, it will not run' : preview ? `Next run ${whenLabel(preview.toISOString(), nowMs).replace(/^T/, 't')}` : 'No run left for this time'}
               </div>
-              {current && current.runs.length > 0 && (
+              {current?.reuse && current.runs.length > 0 && (
                 <Field label="Recent runs">
-                  <div style={{ display: 'flex', flexDirection: 'column' }}>
-                    {current.runs.slice(0, 8).map((r) => (
-                      <div key={r.at} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32, borderBottom: '1px solid var(--line-soft)', fontSize: 12.5 }}>
-                        <span style={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, background: r.error ? 'var(--err)' : 'var(--ok)' }} />
-                        <span style={{ flexShrink: 0 }}>{whenLabel(r.at, nowMs)}</span>
-                        <span style={{ flex: 1, minWidth: 0, color: r.error ? 'var(--err)' : 'var(--tx3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={r.error}>
-                          {r.error ?? r.item ?? (r.manual ? 'started by hand' : '')}
-                        </span>
-                        {r.sessionId && (
-                          <button onClick={() => r.sessionId && onOpenSession(r.sessionId)} className="menu-item" style={{ padding: '2px 8px', borderRadius: 6, fontSize: 12, color: 'var(--tx2)', cursor: 'pointer' }}>
-                            Open
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
+                  <RunList runs={current.runs.slice(0, 8)} unread={unread} nowMs={nowMs} onOpen={onOpenSession} />
                 </Field>
               )}
             </div>
@@ -616,7 +652,7 @@ export function SchedulesPage({ onOpenSession, unread }: { onOpenSession: (id: s
                 <button
                   onClick={() => {
                     if (!confirmDelete) return setConfirmDelete(true)
-                    if (api?.schedules) act('delete', () => api.schedules.remove(current.id), () => setDraft(null))
+                    if (api?.schedules) act('delete', () => api.schedules.remove(current.id), close)
                   }}
                   onBlur={() => setConfirmDelete(false)}
                   className="menu-item"

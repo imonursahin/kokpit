@@ -21,7 +21,7 @@ export type Schedule = {
   updatedAt: string
 }
 
-export type ScheduleRun = { scheduleId: string; at: string; sessionId?: string; error?: string; manual?: boolean; item?: string }
+export type ScheduleRun = { scheduleId: string; at: string; sessionId?: string; error?: string; manual?: boolean; item?: string; items?: string[] }
 
 export type ScheduleView = Schedule & { runs: ScheduleRun[]; nextAt: string | null; running: boolean; lastCheck?: ScheduleCheck }
 
@@ -63,12 +63,24 @@ export function isReadOnlyTool(name: string): boolean {
 export const CHECK_INSTRUCTIONS =
   'You are a background check. Look only, never change anything. Answer with one line per item you find and nothing else: a short stable key for the item (an id or a URL) followed by a one-line summary. If there is nothing, answer NONE.'
 
-export function itemPrompt(prompt: string, item: string): string {
-  return `${prompt}\n\nItem: ${item}`
+export function itemPrompt(prompt: string, items: string[]): string {
+  if (items.length === 1) return `${prompt}\n\nItem: ${items[0]}`
+  return `${prompt}\n\nItems:\n${items.map((i) => `- ${i}`).join('\n')}`
+}
+
+export function runLabel(run: ScheduleRun): string | undefined {
+  const items = run.items ?? (run.item ? [run.item] : [])
+  if (!items.length) return undefined
+  return items.length === 1 ? itemLabel(items[0] ?? '') : `${items.length} items: ${items.map(itemLabel).join(', ')}`
+}
+
+export function itemLabel(item: string): string {
+  const pr = /github\.com\/[^/\s]+\/([^/\s]+)\/pull\/(\d+)/.exec(item)
+  return pr ? `${pr[1]} #${pr[2]}` : item
 }
 
 export function itemTitle(name: string, item: string): string {
-  const title = `${name} · ${item}`
+  const title = `${name} · ${itemLabel(item)}`
   return title.length > 80 ? `${title.slice(0, 79)}…` : title
 }
 const EFFORTS: RunnerEffort[] = ['low', 'medium', 'high', 'xhigh', 'max']

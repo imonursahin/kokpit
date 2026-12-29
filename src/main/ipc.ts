@@ -461,26 +461,24 @@ export function registerIpc(
   }
   const schedules = new Schedules(
     join(app.getPath('userData'), 'schedules.json'),
-    async (s, previous, item) => {
+    async (s, previous, items) => {
       if (!existsSync(s.cwd)) throw new Error(`Folder not found: ${s.cwd}`)
       const d = await settings.get()
       const turn = { model: s.model ?? d.defaultModel, effort: s.effort ?? d.defaultEffort, mode: s.mode ?? d.defaultMode }
-      if (item) {
-        const { tempId } = await runner.start({ cwd: s.cwd, prompt: itemPrompt(s.prompt, item), title: itemTitle(s.name, item), ...turn })
-        return waitForId(tempId)
-      }
+      const prompt = items?.length ? itemPrompt(s.prompt, items) : s.prompt
+      const title = items?.length === 1 && !s.reuse ? itemTitle(s.name, items[0] ?? '') : s.name
       if (previous) {
         if (runner.list().some((l) => l.sessionId === previous)) {
-          await runner.send(previous, s.prompt)
+          await runner.send(previous, prompt)
           return previous
         }
         const item = withLive(store.items()).find((i) => i.id === previous)
         if (item?.file && item.status !== 'running' && item.status !== 'waiting' && existsSync(item.cwd)) {
-          const { tempId } = await runner.start({ cwd: item.cwd, prompt: s.prompt, resumeId: previous, ...turn })
+          const { tempId } = await runner.start({ cwd: item.cwd, prompt, resumeId: previous, ...turn })
           return waitForId(tempId)
         }
       }
-      const { tempId } = await runner.start({ cwd: s.cwd, prompt: s.prompt, title: s.name, ...turn })
+      const { tempId } = await runner.start({ cwd: s.cwd, prompt, title, ...turn })
       return waitForId(tempId)
     },
     () => {

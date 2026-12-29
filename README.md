@@ -96,7 +96,7 @@ The sidebar has five places: **Overview**, **Sessions**, **Workstation** (Jira, 
 ### Schedules
 - Run a message in a repository on chosen days, every few hours, at an interval or once
 - Continue in the same session on every run, or open a fresh one each time
-- Look for new items first: a shell command (for example `gh search prs --review-requested=@me`) or a quick, read-only Claude check through your MCP servers lists what is there, and a session opens only for items it has not seen, with the item added to your message. A command check can run every 30 seconds, a Claude check every minute
+- Look for new items first: a shell command (for example `gh search prs --review-requested=@me`) or a quick, read-only Claude check through your MCP servers lists what is there, and Claude gets only the items it has not seen, added to your message. With the same session on, the new items go to one session as one message; with it off, each item opens its own session and the schedule lists them all. A command check can run every 30 seconds, a Claude check every minute
 - Scheduled sessions stay out of the session lists unless they need you; the Schedules icon counts new results, and Back from one of them returns to Schedules
 - Pause, run now, see recent runs and the last check; deleting a schedule deletes the sessions it opened
 - Runs while Kokpit is open and the Mac is awake; a missed run starts once when Kokpit opens again
@@ -204,7 +204,7 @@ The whole week.
 
 ![Schedules](docs/screenshots/schedules.png)
 
-A schedule that checks for review requests every minute and opens a session for each new pull request.
+A schedule that checks for review requests every minute and sends the new pull requests to Claude.
 
 ![Edit a schedule](docs/screenshots/schedule-edit.png)
 

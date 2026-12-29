@@ -6,7 +6,7 @@ import { dirname } from 'node:path'
 import { MAX_ITEMS_PER_CHECK, MAX_RUNS_KEPT, isDue, itemKey, nextFor, parseItems, reusableSession, sanitizeSchedule, type Schedule, type ScheduleCheck, type ScheduleRun, type ScheduleView } from '../shared/schedules'
 
 type State = { schedules: Schedule[]; runs: ScheduleRun[]; seen: Record<string, string[]>; checks: Record<string, ScheduleCheck> }
-export type StartRun = (s: Schedule, previous?: string, item?: string) => Promise<string>
+export type StartRun = (s: Schedule, previous?: string, items?: string[]) => Promise<string>
 export type RunCheck = (s: Schedule) => Promise<string>
 
 const TICK_MS = 10_000
@@ -163,13 +163,15 @@ export class Schedules {
       const batch = fresh.slice(0, MAX_ITEMS_PER_CHECK)
       this.state.seen[s.id] = [...(this.state.seen[s.id] ?? []), ...batch.map(itemKey)].slice(-MAX_SEEN)
       this.state.checks[s.id] = { at, found: items.length, fresh: fresh.length }
-      for (const item of batch) {
+      const groups = s.reuse ? (batch.length ? [batch] : []) : batch.map((item) => [item])
+      for (const group of groups) {
         if (!this.state.schedules.some((x) => x.id === s.id)) break
-        const run: ScheduleRun = { scheduleId: s.id, at: this.now().toISOString(), item, ...(manual ? { manual } : {}) }
+        const previous = s.reuse ? reusableSession(this.state.runs.filter((r) => r.scheduleId === s.id)) : undefined
+        const run: ScheduleRun = { scheduleId: s.id, at: this.now().toISOString(), ...(group.length === 1 ? { item: group[0] } : { items: group }), ...(manual ? { manual } : {}) }
         this.state.runs.push(run)
         this.onChange()
         try {
-          run.sessionId = await this.startRun(s, undefined, item)
+          run.sessionId = await this.startRun(s, previous, group)
         } catch (err) {
           run.error = err instanceof Error ? err.message : String(err)
         }

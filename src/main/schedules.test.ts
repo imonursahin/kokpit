@@ -84,9 +84,9 @@ test('a schedule that is still starting is not started twice', async () => {
   expect(t.start).toHaveBeenCalledTimes(1)
 })
 
-test('a check opens one session per new item and skips the items it has seen', async () => {
+test('a check without the same session opens one session per new item and skips the items it has seen', async () => {
   const t = checked(vi.fn<RunCheck>().mockResolvedValueOnce('pr/1\npr/2 pending\n').mockResolvedValueOnce('pr/2 firing\npr/3\n'))
-  const [s] = await t.store.upsert({ ...input(t.dir), repeat: { kind: 'every', seconds: 30 }, check: { kind: 'command', command: 'list' } })
+  const [s] = await t.store.upsert({ ...input(t.dir), reuse: false, repeat: { kind: 'every', seconds: 30 }, check: { kind: 'command', command: 'list' } })
   expect(s?.nextAt).toBe(new Date(2026, 11, 29, 8, 0, 30).toISOString())
   t.setNow(new Date(2026, 11, 29, 8, 0, 30))
   await t.store.tick()
@@ -95,7 +95,7 @@ test('a check opens one session per new item and skips the items it has seen', a
   t.setNow(new Date(2026, 11, 29, 8, 1, 0))
   await t.store.tick()
   expect(t.check).toHaveBeenCalledTimes(2)
-  expect(t.start.mock.calls.map((c) => [c[1], c[2]])).toEqual([[undefined, 'pr/1'], [undefined, 'pr/2 pending'], [undefined, 'pr/3']])
+  expect(t.start.mock.calls.map((c) => [c[1], c[2]])).toEqual([[undefined, ['pr/1']], [undefined, ['pr/2 pending']], [undefined, ['pr/3']]])
   const [after] = await t.store.list()
   expect(after?.lastCheck).toMatchObject({ found: 2, fresh: 1 })
   expect(after?.runs.map((r) => r.sessionId)).toEqual(['session-pr/3', 'session-pr/2 pending', 'session-pr/1'])
@@ -103,7 +103,7 @@ test('a check opens one session per new item and skips the items it has seen', a
 
 test('a check starts at most five items at a time and records a failed check without a run', async () => {
   const t = checked(vi.fn<RunCheck>().mockResolvedValueOnce('a\nb\nc\nd\ne\nf\ng').mockRejectedValueOnce(new Error('gh: not logged in')).mockResolvedValueOnce('a\nb\nc\nd\ne\nf\ng'))
-  const [s] = await t.store.upsert({ ...input(t.dir), repeat: { kind: 'every', seconds: 60 }, check: { kind: 'claude', prompt: 'List alerts' } })
+  const [s] = await t.store.upsert({ ...input(t.dir), reuse: false, repeat: { kind: 'every', seconds: 60 }, check: { kind: 'claude', prompt: 'List alerts' } })
   await t.store.runNow(s?.id)
   expect(t.start).toHaveBeenCalledTimes(5)
   await expect(t.store.runNow(s?.id)).rejects.toThrow('not logged in')
@@ -111,7 +111,18 @@ test('a check starts at most five items at a time and records a failed check wit
   expect(failed?.lastCheck).toMatchObject({ error: 'gh: not logged in' })
   expect(failed?.runs).toHaveLength(5)
   await t.store.runNow(s?.id)
-  expect(t.start.mock.calls.slice(5).map((c) => c[2])).toEqual(['f', 'g'])
+  expect(t.start.mock.calls.slice(5).map((c) => c[2])).toEqual([['f'], ['g']])
+})
+
+test('a check in the same session sends the new items together to the session it opened first', async () => {
+  const t = checked(vi.fn<RunCheck>().mockResolvedValueOnce('pr/1\npr/2\n').mockResolvedValueOnce('pr/2\n').mockResolvedValueOnce('pr/2\npr/3\npr/4\n'), vi.fn<StartRun>(async (_s, previous) => previous ?? 'session-1'))
+  const [s] = await t.store.upsert({ ...input(t.dir), repeat: { kind: 'every', seconds: 60 }, check: { kind: 'command', command: 'list' } })
+  await t.store.runNow(s?.id)
+  await t.store.runNow(s?.id)
+  await t.store.runNow(s?.id)
+  expect(t.start.mock.calls.map((c) => [c[1], c[2]])).toEqual([[undefined, ['pr/1', 'pr/2']], ['session-1', ['pr/3', 'pr/4']]])
+  const [after] = await t.store.list()
+  expect(after?.runs.map((r) => r.items)).toEqual([['pr/3', 'pr/4'], ['pr/1', 'pr/2']])
 })
 
 test('a check command returns its output and reports a failing command with its error', async () => {
