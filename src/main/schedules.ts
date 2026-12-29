@@ -5,17 +5,27 @@ import { randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
 import { MAX_ITEMS_PER_CHECK, MAX_RUNS_KEPT, isDue, itemKey, nextFor, parseItems, reusableSession, sanitizeSchedule, type Schedule, type ScheduleCheck, type ScheduleRun, type ScheduleView } from '../shared/schedules'
 
-type State = { schedules: Schedule[]; runs: ScheduleRun[]; seen: Record<string, string[]>; checks: Record<string, ScheduleCheck> }
+type Seen = Record<string, number>
+type State = { schedules: Schedule[]; runs: ScheduleRun[]; seen: Record<string, Seen>; checks: Record<string, ScheduleCheck> }
 export type StartRun = (s: Schedule, previous?: string, items?: string[]) => Promise<string>
 export type RunCheck = (s: Schedule) => Promise<string>
 
 const TICK_MS = 10_000
-const MAX_SEEN = 1000
+const FORGET_AFTER_MISSES = 2
 
 const empty = (): State => ({ schedules: [], runs: [], seen: {}, checks: {} })
 const record = <T>(raw: unknown, ok: (v: unknown) => v is T): Record<string, T> =>
   Object.fromEntries(Object.entries(typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {}).filter((e): e is [string, T] => ok(e[1])))
-const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string')
+const toSeen = (v: unknown): Seen | null => {
+  if (Array.isArray(v)) return Object.fromEntries(v.filter((k): k is string => typeof k === 'string').map((k) => [k, 0]))
+  if (typeof v !== 'object' || v === null) return null
+  return Object.fromEntries(Object.entries(v).filter((e): e is [string, number] => typeof e[1] === 'number'))
+}
+const readSeen = (raw: unknown): Record<string, Seen> =>
+  Object.fromEntries(Object.entries(typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {}).flatMap(([id, v]) => {
+    const seen = toSeen(v)
+    return seen ? [[id, seen]] : []
+  }))
 const isCheck = (v: unknown): v is ScheduleCheck => typeof (v as ScheduleCheck | null)?.at === 'string'
 
 export function runCheckCommand(command: string, cwd: string, timeoutMs = 60_000): Promise<string> {
@@ -59,7 +69,7 @@ export class Schedules {
           }
         }
         const runs = (Array.isArray(o.runs) ? o.runs : []).filter((r): r is ScheduleRun => typeof r?.scheduleId === 'string' && typeof r?.at === 'string')
-        this.state = { schedules, runs, seen: record(o.seen, isStrings), checks: record(o.checks, isCheck) }
+        this.state = { schedules, runs, seen: readSeen(o.seen), checks: record(o.checks, isCheck) }
       })
       .catch(() => {
         this.state = empty()
@@ -158,10 +168,17 @@ export class Schedules {
     let failure: string | undefined
     try {
       const items = parseItems(await this.runCheck(s))
-      const seen = new Set(this.state.seen[s.id] ?? [])
-      const fresh = items.filter((item) => !seen.has(itemKey(item)))
+      const seen = this.state.seen[s.id] ?? {}
+      const present = new Set(items.map(itemKey))
+      const fresh = items.filter((item) => !(itemKey(item) in seen))
       const batch = fresh.slice(0, MAX_ITEMS_PER_CHECK)
-      this.state.seen[s.id] = [...(this.state.seen[s.id] ?? []), ...batch.map(itemKey)].slice(-MAX_SEEN)
+      const next: Seen = {}
+      for (const [key, misses] of Object.entries(seen)) {
+        if (present.has(key)) next[key] = 0
+        else if (misses + 1 < FORGET_AFTER_MISSES) next[key] = misses + 1
+      }
+      for (const item of batch) next[itemKey(item)] = 0
+      this.state.seen[s.id] = next
       this.state.checks[s.id] = { at, found: items.length, fresh: fresh.length }
       const groups = s.reuse ? (batch.length ? [batch] : []) : batch.map((item) => [item])
       for (const group of groups) {

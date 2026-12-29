@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, vi, type Mock } from 'vitest'
@@ -123,6 +123,24 @@ test('a check in the same session sends the new items together to the session it
   expect(t.start.mock.calls.map((c) => [c[1], c[2]])).toEqual([[undefined, ['pr/1', 'pr/2']], ['session-1', ['pr/3', 'pr/4']]])
   const [after] = await t.store.list()
   expect(after?.runs.map((r) => r.items)).toEqual([['pr/3', 'pr/4'], ['pr/1', 'pr/2']])
+})
+
+test('an item that leaves the check output for two checks is new again when it comes back', async () => {
+  const outputs = ['pr/1\n', '', 'pr/1\n', '', '', 'pr/1\n']
+  const t = checked(vi.fn<RunCheck>(async () => outputs.shift() ?? ''))
+  const [s] = await t.store.upsert({ ...input(t.dir), reuse: false, repeat: { kind: 'every', seconds: 60 }, check: { kind: 'command', command: 'list' } })
+  for (let i = 0; i < 6; i++) await t.store.runNow(s?.id)
+  expect(t.start.mock.calls.map((c) => c[2])).toEqual([['pr/1'], ['pr/1']])
+})
+
+test('seen items saved by the earlier list format still count as seen', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kokpit-sched-'))
+  const file = join(dir, 'schedules.json')
+  writeFileSync(file, JSON.stringify({ schedules: [{ id: 'a', name: 'PRs', prompt: 'Review', cwd: dir, repeat: { kind: 'every', seconds: 60 }, check: { kind: 'command', command: 'list' }, enabled: false, reuse: false, updatedAt: '2026-12-29T08:00:00.000Z' }], runs: [], seen: { a: ['pr/1'] }, checks: {} }))
+  const start = vi.fn<StartRun>(async () => 'session-1')
+  const store = new Schedules(file, start, vi.fn(), () => new Date(2026, 11, 29, 9), vi.fn<RunCheck>(async () => 'pr/1\npr/2\n'))
+  await store.runNow('a')
+  expect(start.mock.calls.map((c) => c[2])).toEqual([['pr/2']])
 })
 
 test('a check command returns its output and reports a failing command with its error', async () => {
