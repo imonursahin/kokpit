@@ -21,6 +21,7 @@ import { marketplaceAdd, marketplaceList, marketplaceRemove, marketplaceUpdate, 
 import { Runner } from './runner'
 import { Terminals } from './terminal'
 import { SessionShells } from './terminal/shells'
+import { shellEnv } from './terminal/shellEnv'
 import { RemoteSessions } from './remote'
 import { ControlError, ControlSocket, handToPhone, type NewSessionRequest } from './control'
 import { Schedules, runCheckCommand } from './schedules'
@@ -334,7 +335,9 @@ export function registerIpc(
   }
   const shells = new SessionShells(
     (command, cols, rows, o) => terminals.start(command, cols, rows, o),
-    (termId) => terminals.kill(termId)
+    (termId) => terminals.kill(termId),
+    undefined,
+    (shell) => shellEnv(shell, join(app.getPath('userData'), 'zsh'))
   )
   ipcMain.handle('term:shell', (_e, id: unknown, cwd: unknown, cols: unknown, rows: unknown) => {
     if (typeof id === 'string' && id.startsWith('pending-')) throw new Error('Send a first message, then open the terminal.')
