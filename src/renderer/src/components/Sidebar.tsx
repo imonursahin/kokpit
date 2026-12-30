@@ -4,6 +4,7 @@ import type { PlanUsage } from '@shared/settings'
 import type { LibraryKind } from '@shared/library'
 import type { MeetingState } from '@shared/meetings'
 import { Icon } from './primitives'
+import { SCHEDULED_BG, ScheduleChip } from './ScheduleChip'
 import { fiveHourLimit, resetClock, sidebarList } from '@/data/sidebarLive'
 import { plainSummary, shortActivity } from '@/data/plainSummary'
 import { useDismiss } from '@/data/useDismiss'
@@ -144,9 +145,10 @@ function SessionItem({
         flexDirection: 'column',
         gap: 2,
         padding: '9px 12px 9px 8px',
+        boxShadow: s.scheduled ? 'inset 2px 0 0 var(--run)' : undefined,
         borderBottom: '1px solid var(--line-soft)',
         cursor: 'pointer',
-        background: selected ? 'var(--sel-side)' : undefined
+        background: selected ? 'var(--sel-side)' : s.scheduled ? SCHEDULED_BG : undefined
       }}
     >
       <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
@@ -161,6 +163,7 @@ function SessionItem({
         <span style={{ flexShrink: 0, fontSize: 11, fontWeight: state ? 600 : 400, color: state ? state.color : 'var(--tx3)', fontVariantNumeric: 'tabular-nums' }}>{state ? state.text : shortTime(s.time)}</span>
       </span>
       <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, paddingLeft: 18 }}>
+        {s.scheduled && <ScheduleChip name={s.scheduled} />}
         <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 12, color: 'var(--tx3)' }}>
           {sub || (waiting ? 'Waiting for you' : '')}
         </span>

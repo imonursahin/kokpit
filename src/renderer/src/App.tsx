@@ -34,6 +34,7 @@ import type { SearchResult } from '@/mock/search'
 import { loadReplies } from '@/data/quickReplies'
 import { seenUpdates } from '@/data/sessionSort'
 import { RECENT_OPENED_KEY, parseRecentOpened, previousOpened, pushRecentOpened } from '@/data/recentOpened'
+import { scheduleNames, withScheduled } from '@/data/scheduledSessions'
 
 const PAGE_KEYS: Record<string, Page> = {
   '1': 'sessions',
@@ -200,7 +201,8 @@ export function App() {
       })
   }, [sessions, archived, pinned, items, seen, settings])
 
-  const [scheduledIds, setScheduledIds] = useState<Set<string>>(() => new Set())
+  const [scheduled, setScheduled] = useState<Map<string, string>>(() => new Map())
+  const scheduledIds = scheduled
   useEffect(() => {
     const api = window.kokpit?.schedules
     if (!api) return
@@ -208,7 +210,7 @@ export function App() {
     const load = () =>
       void api
         .list()
-        .then((l) => alive && setScheduledIds(new Set(l.flatMap((s) => s.runs.flatMap((r) => (r.sessionId ? [r.sessionId] : []))))))
+        .then((l) => alive && setScheduled(scheduleNames(l)))
         .catch(() => undefined)
     load()
     const off = api.onChanged(load)
@@ -217,7 +219,7 @@ export function App() {
       off()
     }
   }, [])
-  const listed = useMemo(() => visible.filter((s) => !scheduledIds.has(s.id) || s.status === 'waiting'), [visible, scheduledIds])
+  const listed = useMemo(() => withScheduled(visible, scheduled), [visible, scheduled])
   const scheduleUnread = useMemo(() => new Set(visible.filter((s) => s.unread && scheduledIds.has(s.id)).map((s) => s.id)), [visible, scheduledIds])
 
   const counts = useMemo(

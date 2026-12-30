@@ -3,6 +3,7 @@ import { Icon, PrimaryButton, SecondaryButton, Tip } from './primitives'
 import { plainSummary, shortActivity } from '../data/plainSummary'
 import { StatusMark, statusLabel } from './StatusMark'
 import { TagList } from './TagChip'
+import { SCHEDULED_BG, ScheduleChip } from './ScheduleChip'
 import { PrChip } from './LinkChips'
 
 export const SESSION_COLS_NO_COST = '14px minmax(160px,1fr) minmax(0,2fr) 130px 64px 70px'
@@ -116,7 +117,7 @@ export function SessionRow({
         alignItems: 'center',
         height: 34,
         padding: '0 28px',
-        background: waiting ? 'var(--wait-bg)' : selected ? 'var(--sel)' : undefined,
+        background: waiting ? 'var(--wait-bg)' : selected ? 'var(--sel)' : s.scheduled ? SCHEDULED_BG : undefined,
         borderBottom: '1px solid var(--line-soft)',
         fontSize: 13,
         color: 'var(--tx)',
@@ -128,6 +129,7 @@ export function SessionRow({
       </span>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
         <span style={{ fontWeight: s.unread || waiting ? 600 : 500, color: s.unread || waiting || s.status === 'running' ? 'var(--tx)' : 'var(--tx2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{s.title}</span>
+        {s.scheduled && <ScheduleChip name={s.scheduled} />}
         {s.tags?.length ? <TagList tags={s.tags} /> : null}
         {s.onPhone && (
           <Tip label="Remote Control active · on your phone">

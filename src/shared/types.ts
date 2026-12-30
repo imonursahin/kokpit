@@ -19,6 +19,7 @@ export type SessionSummary = {
   tags?: { name: string; color: string }[]
   askId?: string
   onPhone?: boolean
+  scheduled?: string
 }
 
 export type Page =
