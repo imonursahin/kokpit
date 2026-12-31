@@ -11,6 +11,6 @@ export function withScheduled(sessions: SessionSummary[], names: Map<string, str
   return sessions.flatMap((s) => {
     const name = names.get(s.id)
     if (name === undefined) return [s]
-    return s.status === 'running' || s.status === 'waiting' ? [{ ...s, scheduled: name }] : []
+    return s.status === 'running' || s.status === 'waiting' || s.unread ? [{ ...s, scheduled: name }] : []
   })
 }
