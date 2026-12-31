@@ -14,7 +14,6 @@ export function ScheduleChip({ name }: { name: string }) {
         padding: '0 6px 0 4px',
         borderRadius: 8,
         flexShrink: 0,
-        maxWidth: 140,
         fontSize: 10.5,
         fontWeight: 500,
         color: 'var(--run)',
@@ -22,7 +21,7 @@ export function ScheduleChip({ name }: { name: string }) {
       }}
     >
       <Icon name="schedule" size={11} color="var(--run)" />
-      <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>
+      <span>Schedule</span>
     </span>
   )
 }
